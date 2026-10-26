@@ -1,0 +1,22 @@
+{
+  "counts": {
+    "departments": 1,
+    "faculty": 47,
+    "hod_claims": 1,
+    "laboratories": 14,
+    "people": 59,
+    "program_conflicts": 1,
+    "programs": 7,
+    "relationship_department_has_laboratory": 14,
+    "relationship_department_offers_program": 7,
+    "relationship_person_affiliated_with_department": 59,
+    "support_staff": 12,
+    "validation_errors": 0,
+    "validation_warnings": 0
+  },
+  "input_zip_name": "sit-kg-scraper-recovery-bundle.zip",
+  "input_zip_sha256": "514d088eab68ca6d84ca1b592d5292ac5e2432e275f9264cc9b7f0def5979186",
+  "pipeline_version": "0.1.0",
+  "run_at_utc": "2026-10-25T07:44:52.205209+00:00",
+  "verified_snapshot_sha256": "3607b50f43219df9d38c87eb21a14c81e31995ad4b72f5b18c199e89277234a9"
+}

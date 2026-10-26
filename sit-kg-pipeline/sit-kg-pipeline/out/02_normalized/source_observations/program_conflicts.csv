@@ -1,0 +1,2 @@
+﻿id,program_name,conflicting_entity_ids,conflicting_fields,resolution_status
+PROG-CONFLICT-001,B.E. Computer Science and Engineering (Evening Program for Working Professionals),"[""DERIVED-PROG-6a45904664ab"", ""DERIVED-PROG-727a0dbda979""]","{""level"": [""PG"", ""UG""], ""duration"": [""2 years"", ""3 years""]}",unresolved_preserved_both

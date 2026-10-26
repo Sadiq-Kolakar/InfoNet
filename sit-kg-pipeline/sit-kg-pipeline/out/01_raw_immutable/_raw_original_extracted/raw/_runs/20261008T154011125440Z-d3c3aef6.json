@@ -1,0 +1,255 @@
+{
+  "command": "phase2-cse-slice",
+  "config_files": {
+    "department_decisions.yaml": "19c26996387e1c9169da9f63d606ff61116a1be60bdf5d9bdade2f256fddf7b2",
+    "sections.yaml": "49f7ae5382c29d86984487794ee1c7ae5a907546cf503e706d9be65589af4851",
+    "settings.yaml": "950864963f6582714c58aea659aba9439ffebba59b438b9e73d0726e9be16dcb",
+    "site.yaml": "255f6f82c794db46f22176d922213f53a5f4fc336004f2757d7879d79b551d55"
+  },
+  "created_at": "2026-10-08T15:40:11.126261Z",
+  "environment": {
+    "dependencies": {
+      "PyYAML": "6.0.3",
+      "beautifulsoup4": "4.15.0",
+      "requests": "2.34.2",
+      "soupsieve": "2.8.4",
+      "urllib3": "2.7.0"
+    },
+    "git_commit": null,
+    "git_dirty": null,
+    "platform": "Windows-11-10.0.26200-SP0",
+    "python": "3.13.6",
+    "scraper_version": "0.1.0"
+  },
+  "error": null,
+  "finished_at": "2026-10-08T15:40:19.243648Z",
+  "locations": {
+    "checkpoints_dir": "data/checkpoints",
+    "failed_urls": "reports/failed_urls.jsonl",
+    "raw_dir": "data/raw",
+    "snapshots_dir": "data/snapshots"
+  },
+  "manifest_version": 1,
+  "notes": [],
+  "options": {
+    "source": "live"
+  },
+  "resumes": [],
+  "run_id": "20261008T154011125440Z-d3c3aef6",
+  "segments": [
+    {
+      "end_offset": 18172,
+      "file": "page_observations.jsonl",
+      "record_count": 2,
+      "sha256": "882494663b656b41a426818ef7318f1138cbbd6e75d319d01cf97af4e8a30bd9",
+      "start_offset": 15332,
+      "status": "closed"
+    },
+    {
+      "end_offset": 0,
+      "file": "department_candidates.jsonl",
+      "record_count": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "start_offset": 0,
+      "status": "closed"
+    },
+    {
+      "end_offset": 0,
+      "file": "departments.jsonl",
+      "record_count": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "start_offset": 0,
+      "status": "closed"
+    },
+    {
+      "end_offset": 0,
+      "file": "hod_claims.jsonl",
+      "record_count": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "start_offset": 0,
+      "status": "closed"
+    },
+    {
+      "end_offset": 0,
+      "file": "faculty.jsonl",
+      "record_count": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "start_offset": 0,
+      "status": "closed"
+    },
+    {
+      "end_offset": 0,
+      "file": "programs.jsonl",
+      "record_count": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "start_offset": 0,
+      "status": "closed"
+    },
+    {
+      "end_offset": 0,
+      "file": "laboratories.jsonl",
+      "record_count": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "start_offset": 0,
+      "status": "closed"
+    }
+  ],
+  "settings": {
+    "fixtures": {
+      "redact_patterns": {
+        "email": "[A-Za-z0-9._%+-]+@(?!sit\\.ac\\.in\\b)[A-Za-z0-9.-]+\\.[A-Za-z]{2,}",
+        "phone": "(?<!\\w)(?:\\+?91[\\s-]?)?[6-9]\\d{4}[\\s-]?\\d{5}(?!\\w)",
+        "phone_landline": "(?<!\\w)0\\d{2,4}[\\s-]?\\d{6,8}(?!\\w)",
+        "usn": "\\b[1-9][A-Za-z]{2}\\d{2}[A-Za-z]{2,3}\\d{3}\\b"
+      }
+    },
+    "html_normalization": {
+      "keep_attributes": [
+        "href",
+        "alt",
+        "title"
+      ],
+      "main_selectors": [
+        "main",
+        "[role=main]",
+        "body"
+      ],
+      "strip_selectors": [
+        "script",
+        "style",
+        "noscript",
+        "template",
+        "iframe",
+        "svg",
+        "canvas",
+        "nav",
+        "footer",
+        "input[type=hidden]"
+      ]
+    },
+    "http": {
+      "backoff_base": 1.0,
+      "backoff_jitter": 0.1,
+      "backoff_max": 60.0,
+      "block_cooldown": 900.0,
+      "block_threshold": 5,
+      "connect_timeout": 10.0,
+      "forbidden_max_attempts": 2,
+      "max_attempts": 4,
+      "max_redirects": 5,
+      "max_response_bytes": 52428800,
+      "max_retry_after": 120.0,
+      "read_timeout": 30.0,
+      "retry_statuses": [
+        429,
+        500,
+        502,
+        503,
+        504
+      ],
+      "trust_env": true,
+      "user_agent": "SITKGScraper/0.1 (academic research project; contact: 1122sadiq1122.3@gmail.com)",
+      "verify_tls": true
+    },
+    "logging": {
+      "console": true,
+      "file": true,
+      "level": "INFO"
+    },
+    "paths": {
+      "checkpoints_dir": "data/checkpoints",
+      "fixtures_dir": "tests/fixtures",
+      "local_fixtures_dir": "data/fixtures_local",
+      "logs_dir": "logs",
+      "raw_dir": "data/raw",
+      "reports_dir": "reports",
+      "runs_dir": "data/raw/_runs",
+      "snapshots_dir": "data/snapshots"
+    },
+    "provenance": {
+      "evidence_max_chars": 300
+    },
+    "rate_limit": {
+      "jitter_seconds": 0.0,
+      "max_crawl_delay": 30.0,
+      "min_delay_seconds": 1.0,
+      "respect_crawl_delay": true
+    },
+    "raw": {
+      "fsync": true
+    },
+    "robots": {
+      "agent_token": "",
+      "cache_ttl_seconds": 3600.0,
+      "enabled": true,
+      "failure_ttl_seconds": 300.0,
+      "max_bytes": 524288
+    },
+    "scope": {
+      "allowed_domains": [
+        "sit.ac.in"
+      ],
+      "allowed_schemes": [
+        "http",
+        "https"
+      ]
+    },
+    "snapshots": {
+      "classes": [
+        "faculty_cv",
+        "syllabus_pdf",
+        "faculty_profile_page",
+        "department_page",
+        "other_whitelisted"
+      ],
+      "enabled": true,
+      "exclude_url_patterns": [
+        "^https?://(www\\.)?sit\\.ac\\.in/?(\\?.*)?$",
+        "^https?://(www\\.)?sit\\.ac\\.in/students(/|$)",
+        "^https?://(www\\.)?sit\\.ac\\.in/alumni(/|$)"
+      ],
+      "max_bytes": 26214400
+    },
+    "url": {
+      "pagination_params": [
+        "page",
+        "paged",
+        "pagenum",
+        "pg"
+      ],
+      "strip_param_prefixes": [
+        "utm_"
+      ],
+      "strip_params": [
+        "fbclid",
+        "gclid"
+      ]
+    }
+  },
+  "settings_hash": "fd22f28a1a982b540f73bfe215c8265e6079f868a39743fcb9302e288856f309",
+  "started_at": "2026-10-08T15:40:11.507053Z",
+  "stats": {
+    "crawl": {
+      "backoff_seconds": 7.337,
+      "bytes_downloaded": 0,
+      "failed": 2,
+      "fetches": 2,
+      "http_requests": 4,
+      "ok": 0,
+      "outcome_counts": {
+        "blocked_robots": 2
+      },
+      "retries": 3,
+      "robots_fetches": 1,
+      "status_counts": {}
+    },
+    "phase2": {
+      "counts": {
+        "page": 2
+      },
+      "status": "target_not_found"
+    }
+  },
+  "status": "completed",
+  "user_agent": "SITKGScraper/0.1 (academic research project; contact: 1122sadiq1122.3@gmail.com)"
+}
