@@ -76,3 +76,6 @@ sit-kg-pipeline/sit-kg-pipeline/out/03_reports/*.md
 # Project presentation and packaged pipeline archives
 /Mini_Updated.pptx
 /sit-kg-pipeline.zip
+
+# Local startup script
+/START-INFONET.bat
