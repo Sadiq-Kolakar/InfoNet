@@ -2,13 +2,28 @@ export type EntityType =
   | "Department"
   | "Person"
   | "Laboratory"
+  | "Facility"
   | "Program"
+  | "Institution"
+  | "Club"
+  | "StudentOrganization"
+  | "Event"
+  | "Specialization"
   | "Entity";
 export type RelationshipType =
   | "AFFILIATED_WITH"
   | "HAS_LABORATORY"
+  | "HAS_FACILITY"
+  | "OFFERS_SPECIALIZATION"
+  | "SPECIALIZES_IN"
   | "OFFERS_PROGRAM"
-  | "IS_HOD_OF";
+  | "IS_HOD_OF"
+  | "INSTITUTION_HAS_DEPARTMENT"
+  | "INSTITUTION_HAS_CLUB"
+  | "INSTITUTION_HAS_STUDENT_ORGANIZATION"
+  | "CLUB_ASSOCIATED_WITH_DEPARTMENT"
+  | "CLUB_HAS_COORDINATOR"
+  | "CLUB_ORGANIZES_EVENT";
 
 export interface Provenance {
   source_url?: string | null;
@@ -21,6 +36,11 @@ export interface Provenance {
   extraction_status?: string | null;
   department_link_status?: string | null;
   pipeline_id?: string | null;
+  source_domain?: string | null;
+  source_reference?: string | null;
+  source_observation?: string | null;
+  original_source_value?: string | null;
+  verification_status?: string | null;
 }
 
 export interface EntitySummary {
@@ -53,25 +73,42 @@ export interface HealthResponse {
   database: "up" | "down";
   data_loaded: boolean;
 }
+export interface DepartmentSummary {
+  id: string | null;
+  name: string | null;
+  description: string | null;
+  source_url: string | null;
+  counts: { people: number; laboratories: number; programs: number; facilities: number; specializations: number };
+}
 export interface SummaryResponse {
-  department: {
+  institution?: {
     id: string | null;
     name: string | null;
     description: string | null;
     source_url: string | null;
-  };
+  } | null;
+  /** Legacy convenience field: populated only when exactly one department exists. */
+  department: DepartmentSummary | null;
+  departments: DepartmentSummary[];
+  counts_scope: "institution_wide";
   department_count: number;
   counts: {
     people: number;
     faculty: number;
     support_staff: number;
     laboratories: number;
+    facilities: number;
     programs: number;
+    clubs: number;
+    student_organizations: number;
+    events: number;
+    specializations: number;
     relationships: number;
   };
   data_status: {
     relationships_total: number;
     relationships_inferred: number;
+    relationships_needing_review: number;
     relationships_user_confirmed: number;
     unverified_claims: number;
     conflicts: number;
@@ -111,8 +148,9 @@ export interface RelatedEntity {
   status_code: string;
   confirmation_source?: string | null;
   confirmed_on?: string | null;
-  independent_source_verified: boolean;
+  independent_source_verified?: boolean | null;
   source_url?: string | null;
+  provenance?: Provenance;
 }
 export interface Observation {
   id: string;
@@ -162,8 +200,9 @@ export interface GraphEdge {
     status_code: string;
     confirmation_source?: string | null;
     confirmed_on?: string | null;
-    independent_source_verified: boolean;
+    independent_source_verified?: boolean | null;
     source_url?: string | null;
+    provenance?: Provenance;
   };
 }
 export interface GraphResponse {

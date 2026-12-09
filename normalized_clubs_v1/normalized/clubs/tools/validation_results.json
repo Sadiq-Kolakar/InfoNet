@@ -1,0 +1,262 @@
+{
+ "total": 51,
+ "passed": 51,
+ "failed": 0,
+ "checks": [
+  {
+   "check": "Unique Entity IDs (orgs+events+people)",
+   "result": "PASS",
+   "detail": "51 ids"
+  },
+  {
+   "check": "Unique SourceObservation IDs",
+   "result": "PASS",
+   "detail": "6 ids"
+  },
+  {
+   "check": "Entity IDs disjoint from SourceObservation IDs",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "Relationship IDs unique",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "All entity records carry Entity+InfonetManaged+specific label",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "Org labels = Organization only (no duplicate org node types)",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "properties.id equals record id",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "Relationship endpoints valid (orgs/events/people in files; departments in source departments.json; categories in source categories.json)",
+   "result": "PASS",
+   "detail": "[]"
+  },
+  {
+   "check": "No relationship points at a Department in the existing-Neo4j ID set (DEPT-*)",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "Event->Organization references valid",
+   "result": "PASS",
+   "detail": "[]"
+  },
+  {
+   "check": "Every event with organization_id has exactly one ORGANIZES_EVENT edge, none without",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "Org source_event_ids match ORGANIZES_EVENT edges",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "Medini event has no organization and no ORGANIZES_EVENT edge; Medini is not an Organization",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "All source observation references resolve",
+   "result": "PASS",
+   "detail": "[]"
+  },
+  {
+   "check": "Every org/event has >=1 source reference",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "Org.source_ids and SourceObservation.associated_organization_ids are mutually consistent",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "Event source_observation_field exists in cited source",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "No duplicate canonical organizations (normalized names)",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "No name/alias collides across different organizations",
+   "result": "PASS",
+   "detail": "{}"
+  },
+  {
+   "check": "Script Ink is exactly one organization",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "Org count 40 == source 40",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "Event count 10 / person 1 / source obs 6 preserved",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "All 17 source relationship IDs accounted for",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "All source org/event/person/source IDs retained verbatim",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "No new IDs generated (all output entity IDs exist in source)",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "Org field-by-field round-trip vs source (no value changed or dropped)",
+   "result": "PASS",
+   "detail": "[]"
+  },
+  {
+   "check": "Event field-by-field round-trip vs source",
+   "result": "PASS",
+   "detail": "[]"
+  },
+  {
+   "check": "Person role observations preserved verbatim",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "Source observations preserved verbatim (ignoring added observation_key)",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "All 39 legacy IDs mapped to an existing canonical ID",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "Legacy rows with no structured match = 0; structured-only rows = 2",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "Script Ink: two legacy IDs -> one canonical",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "No INCONSISTENT legacy category mapping",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "Import-track department edges are all source_confirmed (only CORSIT)",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "ICI/ASCE department + Ashwin role edges quarantined in candidate section",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "No dept evidence text on orgs other than CORSIT/ICI/ASCE; ICI/ASCE status = needs_manual_review",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "No org linked to existing Neo4j departments CSE/ECE/ISE",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "operational_status is 'unknown' for all 40; none has status_evidence",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "No contact/email/phone/social/establishment year added (all as in source)",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "Only 3 orgs have official_website (CORSIT lab page, NSS/NCC campus page); legacy directory URL not copied",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "No coordinator/role edge outside quarantined candidates",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "Events: dates/venues identical to source (none invented); venue null for all 10",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "Script Ink: category stays pending, both observations kept, no category_id",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "12 student chapters all flagged for 10-vs-12 counter discrepancy; count of chapter orgs = 12",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "Chapter counter observation (10, conflicting_sources) preserved",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "Robotics/CORSIT alias kept as alias with unconfirmed flag; no second org",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "People: no Person node eligible for import",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "Directory-only flag on all orgs except CORSIT",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "Required data files exist and parse",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "manual_review_required.csv keeps all 8 source rows",
+   "result": "PASS",
+   "detail": ""
+  },
+  {
+   "check": "Source files unchanged since build (checksums)",
+   "result": "PASS",
+   "detail": "16 files"
+  }
+ ]
+}

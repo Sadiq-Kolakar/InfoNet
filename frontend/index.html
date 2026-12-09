@@ -2,14 +2,22 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      try {
+        const saved = localStorage.getItem("infonet-theme");
+        const theme = saved === "dark" || saved === "light" ? saved : (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+        document.documentElement.dataset.theme = theme;
+        document.documentElement.style.colorScheme = theme;
+      } catch { /* Use the system default if storage is unavailable. */ }
+    </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#f6f7f5" />
+    <meta name="theme-color" content="#F5F6FA" />
     <meta
       name="description"
-      content="Explore the INFONET CSE knowledge graph with its source and review context."
+      content="INFONET institutional knowledge graph portal for Siddaganga Institute of Technology, Tumakuru."
     />
-    <title>INFONET — CSE Knowledge Portal</title>
+    <title>INFONET · Institutional Knowledge Portal</title>
   </head>
   <body>
     <div id="root"></div>

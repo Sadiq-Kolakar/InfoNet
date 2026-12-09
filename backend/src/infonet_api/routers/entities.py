@@ -3,8 +3,8 @@ GET /api/v1/entities/{id}
 
 Returns the detail envelope for any supported entity type.
 All queries are scoped to :InfonetManaged:Entity.
-Related entities are grouped by the approved relationship types:
-AFFILIATED_WITH, HAS_LABORATORY, OFFERS_PROGRAM, IS_HOD_OF.
+Related entities are grouped by the approved relationship types in the
+shared catalogue. Relationship direction and supplied provenance are retained.
 """
 
 from __future__ import annotations
@@ -35,6 +35,7 @@ from infonet_common.status_mapping import (
     map_entity_display_code,
     map_relationship_display_code,
 )
+from infonet_api.relationship_overrides import preserve_configured_override
 
 logger = logging.getLogger("infonet_api.routers.entities")
 
@@ -49,6 +50,13 @@ _PROG_EXPECTED = {
     "name", "level", "intake", "intake_count", "duration",
     "department_id",
 }
+_PROVENANCE_FIELDS = frozenset({
+    "source_url", "source_url_scope", "source_section", "source_evidence",
+    "evidence_note", "content_hash", "extraction_method", "extraction_status",
+    "department_link_status", "pipeline_id", "source_reference", "source_domain",
+    "source_observation", "original_source_value", "verification_status",
+    "source_acceptance_status", "review_status", "legacy_confidence_status",
+})
 
 
 def _db_available() -> bool:
@@ -132,9 +140,10 @@ async def get_entity(id: str):
             evidence_note = "no_evidence_text_stored" if not props.get("source_evidence") else None
             provenance = {
                 "source_url": props.get("source_url"),
+                "source_url_scope": props.get("source_url_scope"),
                 "source_section": None,
-                "source_evidence": None,
-                "evidence_note": evidence_note,
+                "source_evidence": props.get("source_evidence"),
+                "evidence_note": None if props.get("source_evidence") else evidence_note,
                 "content_hash": props.get("content_hash"),
                 "extraction_method": None,
                 "extraction_status": None,
@@ -155,6 +164,7 @@ async def get_entity(id: str):
             evidence_note = "no_evidence_text_stored" if not props.get("source_evidence") else None
             provenance = {
                 "source_url": props.get("source_url"),
+                "source_url_scope": props.get("source_url_scope"),
                 "source_section": props.get("source_section"),
                 "source_evidence": props.get("source_evidence"),
                 "evidence_note": evidence_note,
@@ -180,9 +190,10 @@ async def get_entity(id: str):
 
             provenance = {
                 "source_url": props.get("source_url"),
+                "source_url_scope": props.get("source_url_scope"),
                 "source_section": props.get("source_section"),
-                "source_evidence": None,
-                "evidence_note": "no_evidence_text_stored",
+                "source_evidence": props.get("source_evidence"),
+                "evidence_note": None if props.get("source_evidence") else "no_evidence_text_stored",
                 "content_hash": props.get("content_hash"),
                 "extraction_method": props.get("extraction_method"),
                 "extraction_status": extraction_status,
@@ -203,6 +214,7 @@ async def get_entity(id: str):
             evidence_note = "no_evidence_text_stored" if not props.get("source_evidence") else None
             provenance = {
                 "source_url": props.get("source_url"),
+                "source_url_scope": props.get("source_url_scope"),
                 "source_section": props.get("source_section"),
                 "source_evidence": props.get("source_evidence"),
                 "evidence_note": evidence_note,
@@ -214,8 +226,14 @@ async def get_entity(id: str):
         else:
             display_codes = [DISPLAY_CODE_NOT_RECORDED]
             status_raw = {}
+            attributes = {
+                key: value
+                for key, value in props.items()
+                if key not in _PROVENANCE_FIELDS | {"id", "name"}
+            }
             provenance = {
                 "source_url": props.get("source_url"),
+                "source_url_scope": props.get("source_url_scope"),
                 "source_section": props.get("source_section"),
                 "source_evidence": props.get("source_evidence"),
                 "evidence_note": None,
@@ -225,26 +243,30 @@ async def get_entity(id: str):
                 "department_link_status": dept_link_status,
             }
 
+        # Keep source-supplied provenance fields even when they are not part of
+        # the legacy CSE record shape. Missing values stay absent.
+        for key in _PROVENANCE_FIELDS:
+            if key in props:
+                provenance[key] = props[key]
+
         # ── Related entities ──────────────────────────────────────────
         rel_rows = execute_read_query(
             "MATCH (n:InfonetManaged:Entity {id: $id})-[r]-(m:InfonetManaged:Entity) "
-            "WHERE type(r) IN ['AFFILIATED_WITH','HAS_LABORATORY','OFFERS_PROGRAM','IS_HOD_OF'] "
+            "WHERE type(r) IN $relationship_types "
             "RETURN type(r) AS rel_type, "
             "       startNode(r).id = n.id AS is_outgoing, "
             "       m.id AS related_id, "
             "       m.name AS related_name, "
-            "       [l IN labels(m) WHERE l IN ['Department','Person','Laboratory','Program']][0] AS related_type, "
+            "       [l IN labels(m) WHERE l IN $entity_types][0] AS related_type, "
             "       properties(r) AS rel_props",
-            parameters={"id": id},
+            parameters={"id": id, "relationship_types": sorted(RELATIONSHIP_TYPES), "entity_types": sorted(ENTITY_TYPES)},
             database=db,
             timeout=timeout,
         )
 
         related: dict[str, list[dict[str, Any]]] = {
-            "affiliated_with": [],
-            "has_laboratory": [],
-            "offers_program": [],
-            "is_hod_of": [],
+            relationship_type.lower(): []
+            for relationship_type in sorted(RELATIONSHIP_TYPES)
         }
 
         for rel in rel_rows:
@@ -252,17 +274,23 @@ async def get_entity(id: str):
             is_outgoing = rel["is_outgoing"]
             rprops = rel.get("rel_props", {})
             direction = "outgoing" if is_outgoing else "incoming"
+            source_id, target_id = (
+                (id, rel["related_id"]) if is_outgoing else (rel["related_id"], id)
+            )
+            rprops = preserve_configured_override(rtype, source_id, target_id, rprops)
 
-            if rtype == "IS_HOD_OF" or rprops.get("confirmation_source") == "user_confirmed":
+            if rprops.get("confirmation_source") == "user_confirmed":
                 status_code = DISPLAY_CODE_USER_CONFIRMED_ASSERTION
                 conf_source = "user_confirmed"
-                conf_on = format_iso_date(rprops.get("confirmed_on")) or "2026-10-26"
-                indep_verified = False
+                conf_on = format_iso_date(rprops.get("confirmed_on"))
+                indep_verified = rprops.get("independent_source_verified")
             else:
-                status_code = map_relationship_display_code(rprops.get("confidence_status"))
+                status_code = map_relationship_display_code(
+                    rprops.get("confidence_status") or rprops.get("verification_status")
+                )
                 conf_source = rprops.get("confirmation_source")
                 conf_on = format_iso_date(rprops.get("confirmed_on"))
-                indep_verified = bool(rprops.get("independent_source_verified", False))
+                indep_verified = rprops.get("independent_source_verified")
 
             item = {
                 "id": rel["related_id"],
@@ -270,12 +298,26 @@ async def get_entity(id: str):
                 "type": rel["related_type"],
                 "direction": direction,
                 "rel_type": rtype,
-                "raw_status": rprops.get("confidence_status") or rprops.get("raw_status"),
+                "raw_status": (
+                    rprops.get("confidence_status")
+                    or rprops.get("verification_status")
+                    or rprops.get("raw_status")
+                ),
                 "status_code": status_code,
                 "confirmation_source": conf_source,
                 "confirmed_on": conf_on,
                 "independent_source_verified": indep_verified,
                 "source_url": rprops.get("source_url"),
+                "relationship_id": rprops.get("id"),
+                "provenance": {
+                    key: format_iso_date(value) if key == "confirmed_on" else value
+                    for key, value in rprops.items()
+                    if key in _PROVENANCE_FIELDS | {
+                        "confidence_status", "raw_status", "confirmation_source",
+                        "source_acceptance_status", "review_status", "legacy_confidence_status",
+                        "confirmed_on", "independent_source_verified",
+                    }
+                },
             }
 
             group_key = rtype.lower()

@@ -30,6 +30,7 @@ from infonet_common.status_mapping import (
     map_entity_display_code,
     map_relationship_display_code,
 )
+from infonet_api.relationship_overrides import preserve_configured_override
 
 logger = logging.getLogger("infonet_api.routers.graph")
 
@@ -111,10 +112,11 @@ async def get_graph():
         # 2. Fetch all approved edges where both endpoints are InfonetManaged Entity nodes
         edge_rows = execute_read_query(
             "MATCH (a:InfonetManaged:Entity)-[r]->(b:InfonetManaged:Entity) "
-            "WHERE type(r) IN ['AFFILIATED_WITH','HAS_LABORATORY','OFFERS_PROGRAM','IS_HOD_OF'] "
+            "WHERE type(r) IN $relationship_types "
             "RETURN a.id AS source, b.id AS target, type(r) AS rel_type, "
             "       properties(r) AS rel_props "
             "ORDER BY a.id, b.id, type(r)",
+            parameters={"relationship_types": sorted(RELATIONSHIP_TYPES)},
             database=db,
             timeout=timeout,
         )
@@ -127,22 +129,29 @@ async def get_graph():
             target = r["target"]
             rtype = r["rel_type"]
             rprops = r.get("rel_props", {})
+            rprops = preserve_configured_override(rtype, source, target, rprops)
             found_rel_types.add(rtype)
 
-            if rtype == "IS_HOD_OF" or rprops.get("confirmation_source") == "user_confirmed":
-                edge_id = rprops.get("id") or f"OVERRIDE-IS-HOD-OF-{source}-{target}"
-                raw_status = rprops.get("raw_status", "user_confirmed_project_override")
+            if rprops.get("confirmation_source") == "user_confirmed":
+                edge_id = rprops.get("id") or f"REL-{rtype}-{source}-{target}"
+                raw_status = rprops.get("raw_status") or rprops.get("confidence_status")
                 status_code = DISPLAY_CODE_USER_CONFIRMED_ASSERTION
                 conf_source = "user_confirmed"
-                conf_on = format_iso_date(rprops.get("confirmed_on")) or "2026-10-26"
-                indep_verified = False
+                conf_on = format_iso_date(rprops.get("confirmed_on"))
+                indep_verified = rprops.get("independent_source_verified")
             else:
                 edge_id = rprops.get("id") or f"REL-{rtype}-{source}-{target}"
-                raw_status = rprops.get("confidence_status", "inferred_from_cse_department_page_needs_review")
-                status_code = map_relationship_display_code(rprops.get("confidence_status"))
+                raw_status = (
+                    rprops.get("confidence_status")
+                    or rprops.get("verification_status")
+                    or rprops.get("raw_status")
+                )
+                status_code = map_relationship_display_code(
+                    rprops.get("confidence_status") or rprops.get("verification_status")
+                )
                 conf_source = rprops.get("confirmation_source")
                 conf_on = format_iso_date(rprops.get("confirmed_on"))
-                indep_verified = bool(rprops.get("independent_source_verified", False))
+                indep_verified = rprops.get("independent_source_verified")
 
             edges.append({
                 "data": {
@@ -156,6 +165,18 @@ async def get_graph():
                     "confirmed_on": conf_on,
                     "independent_source_verified": indep_verified,
                     "source_url": rprops.get("source_url"),
+                    "provenance": {
+                        key: format_iso_date(value) if key == "confirmed_on" else value
+                        for key, value in rprops.items()
+                        if key in {
+                            "source_url", "source_reference", "source_domain",
+                            "source_observation", "original_source_value",
+                            "verification_status", "confidence_status", "raw_status",
+                            "source_acceptance_status", "review_status", "legacy_confidence_status",
+                            "confirmation_source", "confirmed_on",
+                            "independent_source_verified",
+                        }
+                    },
                 }
             })
 

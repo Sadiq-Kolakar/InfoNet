@@ -1,17 +1,21 @@
-# Python / venv
-.env
-__pycache__/
-*.py[cod]
+# Generated Python files
 *.egg-info/
+.pytest_cache/
+__pycache__/
+*.pyc
+
+# Generated frontend files
+node_modules/
 dist/
-build/
+
+# Local environments
 .venv/
+.venv-*/
 venv/
 
-# IDE
-.vscode/
-.idea/
-
-# OS
-Thumbs.db
-.DS_Store
+# Local secrets
+.env
+.env.*
+!.env.example
+Neo4j-*.txt
+*credentials*.txt

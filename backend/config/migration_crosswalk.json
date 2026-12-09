@@ -1,0 +1,13 @@
+{
+  "first_institution_migration": {
+    "institution_id": "INST-000001",
+    "institution_department_relationship_id": "REL-000001",
+    "department_id": "DEPT-9d979a8ef1d6",
+    "department_relationship_ids": {
+      "CSE": "REL-000001",
+      "ECE": "REL-000002",
+      "ISE": "REL-000003"
+    },
+    "normalized_dataset_root": "sit-kg-pipeline/sit-kg-pipeline/out/02_normalized"
+  }
+}

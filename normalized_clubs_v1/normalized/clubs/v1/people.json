@@ -1,0 +1,55 @@
+{
+  "dataset": "infonet-clubs",
+  "version": "v1",
+  "generated_on": "2026-11-29",
+  "record_type": "Person",
+  "count": 1,
+  "note": "Staging record retained so no source data is lost. It must NOT be imported as a Person node until a current-role source exists and the existing Person nodes have been checked. Name appears only in an official-but-outdated CV role observation.",
+  "records": [
+    {
+      "id": "person_dr_ashwin_kn",
+      "labels": [
+        "Entity",
+        "InfonetManaged",
+        "Person"
+      ],
+      "properties": {
+        "id": "person_dr_ashwin_kn",
+        "name": "Dr. Ashwin K. N.",
+        "current_role_status": "not_confirmed_current",
+        "role_observations_json": "[{\"role\": \"Coordinator for ICI Student Chapter SIT Tumkur\", \"organization_id\": \"sit_org_indian_concrete_institute_student_chapter\", \"academic_year\": null, \"date_context\": \"CV document; publication/upload path indicates March 2026, not an explicit role-validity period\", \"source_id\": \"src_faculty_cv\", \"verification_status\": \"official_but_outdated\"}, {\"role\": \"Coordinator for ASCE Student Chapter SIT Tumkur\", \"organization_id\": \"sit_org_american_society_of_civil_engineers\", \"academic_year\": null, \"date_context\": \"CV document; publication/upload path indicates March 2026, not an explicit role-validity period\", \"source_id\": \"src_faculty_cv\", \"verification_status\": \"official_but_outdated\"}]",
+        "source_ids": [
+          "src_faculty_cv"
+        ],
+        "review_flags": [
+          "role_not_confirmed_current",
+          "person_node_creation_deferred",
+          "existing_person_node_match_unresolved"
+        ]
+      },
+      "node_creation_status": "deferred_pending_verification",
+      "import_blockers": [
+        "role_not_confirmed_current",
+        "no_check_against_existing_neo4j_person_nodes"
+      ],
+      "role_observations": [
+        {
+          "role": "Coordinator for ICI Student Chapter SIT Tumkur",
+          "organization_id": "sit_org_indian_concrete_institute_student_chapter",
+          "academic_year": null,
+          "date_context": "CV document; publication/upload path indicates March 2026, not an explicit role-validity period",
+          "source_id": "src_faculty_cv",
+          "verification_status": "official_but_outdated"
+        },
+        {
+          "role": "Coordinator for ASCE Student Chapter SIT Tumkur",
+          "organization_id": "sit_org_american_society_of_civil_engineers",
+          "academic_year": null,
+          "date_context": "CV document; publication/upload path indicates March 2026, not an explicit role-validity period",
+          "source_id": "src_faculty_cv",
+          "verification_status": "official_but_outdated"
+        }
+      ]
+    }
+  ]
+}
