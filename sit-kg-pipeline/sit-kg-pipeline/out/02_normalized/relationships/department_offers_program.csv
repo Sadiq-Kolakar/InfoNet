@@ -1,8 +1,0 @@
-﻿id,relationship_type,department_id,program_id,confidence_status,source_url
-REL-DEPT-PROG-DERIVED-PROG-3ea1276af6c2,OFFERS_PROGRAM,DEPT-9d979a8ef1d6,DERIVED-PROG-3ea1276af6c2,inferred_from_cse_department_page_needs_review,https://sit.ac.in/best-engineering-college-in-bangalore-for-computer-science/
-REL-DEPT-PROG-DERIVED-PROG-63fc272d8e03,OFFERS_PROGRAM,DEPT-9d979a8ef1d6,DERIVED-PROG-63fc272d8e03,inferred_from_cse_department_page_needs_review,https://sit.ac.in/best-engineering-college-in-bangalore-for-computer-science/
-REL-DEPT-PROG-DERIVED-PROG-678c024735fc,OFFERS_PROGRAM,DEPT-9d979a8ef1d6,DERIVED-PROG-678c024735fc,inferred_from_cse_department_page_needs_review,https://sit.ac.in/best-engineering-college-in-bangalore-for-computer-science/
-REL-DEPT-PROG-DERIVED-PROG-6a45904664ab,OFFERS_PROGRAM,DEPT-9d979a8ef1d6,DERIVED-PROG-6a45904664ab,inferred_from_cse_department_page_needs_review,https://sit.ac.in/best-engineering-college-in-bangalore-for-computer-science/
-REL-DEPT-PROG-DERIVED-PROG-727a0dbda979,OFFERS_PROGRAM,DEPT-9d979a8ef1d6,DERIVED-PROG-727a0dbda979,inferred_from_cse_department_page_needs_review,https://sit.ac.in/best-engineering-college-in-bangalore-for-computer-science/
-REL-DEPT-PROG-DERIVED-PROG-72e3b2676aa7,OFFERS_PROGRAM,DEPT-9d979a8ef1d6,DERIVED-PROG-72e3b2676aa7,inferred_from_cse_department_page_needs_review,https://sit.ac.in/best-engineering-college-in-bangalore-for-computer-science/
-REL-DEPT-PROG-DERIVED-PROG-c6849086bd4a,OFFERS_PROGRAM,DEPT-9d979a8ef1d6,DERIVED-PROG-c6849086bd4a,inferred_from_cse_department_page_needs_review,https://sit.ac.in/best-engineering-college-in-bangalore-for-computer-science/
