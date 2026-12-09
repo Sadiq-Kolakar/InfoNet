@@ -25,7 +25,8 @@
     "id": "PN-03",
     "kind": "summary_vs_table",
     "applies_to": {
-      "entity_type": "Department"
+      "entity_type": "Department",
+      "name": "Computer Science & Engineering"
     },
     "text": "The department narrative description and structured program list contain unresolved discrepancies regarding autonomous programs and intake numbers.",
     "quotes": ["present intake of 240", "three autonomous programs"],

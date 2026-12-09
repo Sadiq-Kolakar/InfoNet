@@ -1,89 +1,68 @@
-import { Component, useEffect, useRef, useState } from "react";
+import { Component, useEffect, useMemo, useRef, useState } from "react";
 import type { ErrorInfo, ReactNode } from "react";
 import {
   BrowserRouter,
   NavLink,
   Route,
   Routes,
+  useLocation,
   useNavigate,
   useParams,
+  useSearchParams,
 } from "react-router-dom";
-import type { Core } from "cytoscape";
 import {
-  Activity,
-  ArrowDown,
-  ArrowLeft,
   ArrowRight,
-  BookOpen,
-  CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
-  CircleHelp,
+  Building2,
+  Calendar,
+  Clock,
+  Compass,
   Database,
   ExternalLink,
-  FlaskConical,
-  GitBranch,
   GraduationCap,
+  Home,
   Info,
-  LayoutDashboard,
+  MapPin,
   Menu,
-  Network,
-  RefreshCw,
   Search,
-  ShieldAlert,
+  Share2,
   Users,
   X,
 } from "lucide-react";
-import { api, getErrorMessage } from "./api/client";
-import type { DataQualityItem, EntitySummary, PageResult } from "./api/types";
+import { api } from "./api/client";
+import type { EntityDetail, EntitySummary, PageResult } from "./api/types";
+import {
+  Breadcrumbs,
+  CopyIdButton,
+  DataNotice,
+  EmptyBlock,
+  EntityMark,
+  ErrorBlock,
+  LoadingBlock,
+  PageHeader,
+  RuledSection,
+  UnavailableBlock,
+} from "./components/shared";
+import { SIT_IDENTITY } from "./data/sitOverviewData";
+import {
+  ACADEMIC_CALENDAR_EVENTS,
+  ACADEMIC_CALENDAR_META,
+  CALENDAR_CATEGORY_ORDER,
+} from "./data/academicCalendarData";
+import type {
+  AcademicCalendarEvent,
+  CalendarCategory,
+} from "./data/academicCalendarData";
+import { humanize } from "./utils/format";
+import {
+  classifyOrganization,
+  ORGANIZATION_SECTION_META,
+} from "./utils/organizationClassification";
+import type { OrganizationGroup } from "./utils/organizationClassification";
+import { useResource } from "./hooks/useResource";
+import { GraphPage } from "./pages/GraphPage";
 import "./index.css";
 
-type Resource<T> = {
-  data: T | null;
-  error: unknown;
-  loading: boolean;
-  retry: () => void;
-};
-function useResource<T>(
-  loader: (signal: AbortSignal) => Promise<T>,
-  key: string,
-  enabled = true,
-): Resource<T> {
-  const [revision, setRevision] = useState(0);
-  const requestKey = `${key}:${revision}`;
-  const [snapshot, setSnapshot] = useState<{
-    key: string;
-    data: T | null;
-    error: unknown;
-  }>({ key: "", data: null, error: null });
-  const loaderRef = useRef(loader);
-  useEffect(() => {
-    loaderRef.current = loader;
-  }, [loader]);
-  useEffect(() => {
-    if (!enabled) return;
-    const controller = new AbortController();
-    loaderRef
-      .current(controller.signal)
-      .then((value) => {
-        if (!controller.signal.aborted)
-          setSnapshot({ key: requestKey, data: value, error: null });
-      })
-      .catch((reason: unknown) => {
-        if (!controller.signal.aborted)
-          setSnapshot({ key: requestKey, data: null, error: reason });
-      });
-    return () => controller.abort();
-  }, [requestKey, enabled]);
-  const current = snapshot.key === requestKey;
-  return {
-    data: enabled && current ? snapshot.data : null,
-    error: enabled && current ? snapshot.error : null,
-    loading: enabled && !current,
-    retry: () => setRevision((value) => value + 1),
-  };
-}
-function useDebounced(value: string, delay = 250): string {
+function useDebounced(value: string, delay = 300): string {
   const [result, setResult] = useState(value);
   useEffect(() => {
     const timer = window.setTimeout(() => setResult(value), delay);
@@ -93,535 +72,1071 @@ function useDebounced(value: string, delay = 250): string {
 }
 
 const navItems = [
-  { to: "/", label: "Overview", icon: LayoutDashboard, end: true },
-  { to: "/people", label: "People", icon: Users },
-  { to: "/laboratories", label: "Laboratories", icon: FlaskConical },
-  { to: "/programs", label: "Programs", icon: GraduationCap },
-  { to: "/graph", label: "Knowledge graph", icon: Network },
-  { to: "/data-quality", label: "Data quality", icon: ShieldAlert },
+  { to: "/", label: "Overview", end: true, icon: Home },
+  { to: "/departments", label: "Departments", icon: Building2 },
+  { to: "/organizations", label: "Clubs & Organizations", icon: Users },
+  { to: "/graph", label: "Knowledge Graph", icon: Share2 },
+  { to: "/timetable", label: "Timetable", icon: Clock },
+  { to: "/calendar", label: "Academic Calendar", icon: Calendar },
   { to: "/about", label: "About", icon: Info },
 ];
 
+type ThemeChoice = "system" | "light" | "dark";
+function getSavedTheme(): ThemeChoice {
+  try {
+    const saved = localStorage.getItem("infonet-theme");
+    return saved === "light" || saved === "dark" ? saved : "light";
+  } catch {
+    return "light";
+  }
+}
+
+function BrandCrest() {
+  return (
+    <span className="brand-crest" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none">
+        <circle cx="12" cy="12" r="8" stroke="currentColor" strokeWidth="1.8" />
+        <circle cx="12" cy="12" r="3" fill="currentColor" />
+        <path
+          d="M12 2v3M12 19v3M2 12h3M19 12h3"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+        />
+      </svg>
+    </span>
+  );
+}
+
 function AppShell() {
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const health = useResource((signal) => api.health(signal), "health");
-  const healthLabel =
-    health.data?.database === "up" && health.data.data_loaded
-      ? "Database connected"
-      : health.data?.database === "up"
-        ? "Data not loaded"
-        : health.data
-          ? "Database unavailable"
-          : health.error
-            ? "API unavailable"
-            : "Checking connection";
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [theme, setTheme] = useState<ThemeChoice>(getSavedTheme);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [globalQuery, setGlobalQuery] = useState("");
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const drawerCloseRef = useRef<HTMLButtonElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
+
+  const isWorkspace = location.pathname === "/graph";
+  const isDepartmentsSubroute =
+    location.pathname.startsWith("/departments") ||
+    location.pathname === "/people" ||
+    location.pathname === "/laboratories" ||
+    location.pathname === "/programs";
+
+  useEffect(() => {
+    const path = location.pathname;
+    const titles: Record<string, string> = {
+      "/": "Overview",
+      "/departments": "Departments",
+      "/organizations": "Clubs & Organizations",
+      "/graph": "Knowledge Graph",
+      "/timetable": "Timetable",
+      "/calendar": "Academic Calendar",
+      "/about": "About",
+      "/people": "People",
+      "/laboratories": "Laboratories",
+      "/programs": "Programs",
+      "/data-quality": "Data quality",
+    };
+    const prefix =
+      titles[path] ??
+      (path.startsWith("/entities/") ? "Record details" : "Page not found");
+    document.title = `${prefix} · INFONET`;
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (typeof window.scrollTo === "function") {
+      try {
+        window.scrollTo(0, 0);
+      } catch {
+        /* jsdom does not implement scrollTo */
+      }
+    }
+  }, [location.pathname]);
+
+  useEffect(() => {
+    const media = window.matchMedia?.("(prefers-color-scheme: dark)");
+    const applyTheme = () => {
+      const resolved =
+        theme === "system" ? (media?.matches ? "dark" : "light") : theme;
+      document.documentElement.dataset.theme = resolved;
+      document.documentElement.style.colorScheme = resolved;
+    };
+    applyTheme();
+    if (theme === "system") media?.addEventListener("change", applyTheme);
+    return () => media?.removeEventListener("change", applyTheme);
+  }, [theme]);
+
+  useEffect(() => {
+    const onShortcut = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onShortcut);
+    return () => window.removeEventListener("keydown", onShortcut);
+  }, []);
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    drawerCloseRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setDrawerOpen(false);
+        menuButtonRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [drawerOpen]);
+
+  const changeTheme = (value: ThemeChoice) => {
+    setTheme(value);
+    try {
+      if (value === "system") localStorage.removeItem("infonet-theme");
+      else localStorage.setItem("infonet-theme", value);
+    } catch {
+      /* Storage unavailable; session theme still applies. */
+    }
+  };
+
+  const handleGlobalSearch = (event: React.FormEvent) => {
+    event.preventDefault();
+    const trimmed = globalQuery.trim();
+    if (!trimmed) return;
+    navigate(`/people?q=${encodeURIComponent(trimmed)}`);
+  };
+
   return (
     <div className="app-shell">
-      {mobileOpen && (
-        <button
-          className="scrim"
-          aria-label="Close navigation"
-          onClick={() => setMobileOpen(false)}
-        />
-      )}
-      <aside className={`sidebar ${mobileOpen ? "sidebar-open" : ""}`}>
-        <div className="brand">
-          <div className="brand-mark">
-            <Network size={19} strokeWidth={2.2} />
-          </div>
-          <div>
-            <strong>infonet</strong>
-            <span>Knowledge portal</span>
-          </div>
-          <button
-            className="icon-button mobile-close"
-            aria-label="Close navigation"
-            onClick={() => setMobileOpen(false)}
-          >
-            <X size={18} />
-          </button>
-        </div>
-        <div className="workspace-tag">
-          <span className="live-dot" /> SIT{" "}
-          <span className="tag-divider">/</span> CSE
-        </div>
-        <div className="nav-caption">EXPLORE</div>
-        <nav aria-label="Main navigation">
-          {navItems.map(({ to, label, icon: Icon, end }) => (
+      <a className="skip-link" href="#main-content">
+        Skip to main content
+      </a>
+
+      <aside className="sidebar" aria-label="Primary sidebar">
+        <NavLink to="/" className="brand-lockup">
+          <BrandCrest />
+          <span className="brand-wordmark">INFONET</span>
+        </NavLink>
+
+        <nav className="sidebar-nav" aria-label="Main navigation">
+          {navItems.map(({ to, label, end, icon: Icon }) => (
             <NavLink
               key={to}
               to={to}
               end={end}
-              onClick={() => setMobileOpen(false)}
-              className={({ isActive }) =>
-                `nav-link ${isActive ? "active" : ""}`
-              }
+              className={({ isActive }) => {
+                const active =
+                  isActive || (to === "/departments" && isDepartmentsSubroute);
+                return `sidebar-link ${active ? "active" : ""}`;
+              }}
             >
-              <Icon size={17} strokeWidth={1.8} />
+              <Icon size={17} aria-hidden="true" />
               <span>{label}</span>
-              {label === "Data quality" && <span className="nav-dot" />}
             </NavLink>
           ))}
         </nav>
-        <div className="sidebar-bottom">
-          <div className="connection-card">
-            <div className="connection-top">
-              <span
-                className={`connection-dot ${health.data?.database === "up" && health.data.data_loaded ? "is-up" : ""}`}
-              />
-              <span>{healthLabel}</span>
+
+        <div className="sidebar-footer">
+          <div className="sidebar-sit-card">
+            <GraduationCap size={18} aria-hidden="true" />
+            <div>
+              <strong>SIT</strong>
+              <span>Information System</span>
             </div>
-            <span className="connection-sub">Read-only knowledge graph</span>
-          </div>
-          <div className="sidebar-foot">
-            Siddaganga Institute of Technology{" "}
-            <span>Local demonstration · English</span>
           </div>
         </div>
       </aside>
-      <main className="main-area">
+
+      <div className="main-area">
         <header className="topbar">
-          <button
-            className="icon-button menu-toggle"
-            aria-label="Open navigation"
-            onClick={() => setMobileOpen(true)}
-          >
-            <Menu size={20} />
-          </button>
-          <div className="breadcrumbs">
-            <span>INFONET</span>
-            <span className="crumb-slash">/</span>
-            <span className="crumb-current">CSE Knowledge Graph</span>
+          <div className="topbar-left">
+            <button
+              ref={menuButtonRef}
+              type="button"
+              className="mobile-menu-btn"
+              aria-expanded={drawerOpen}
+              aria-controls="mobile-nav-drawer"
+              aria-label="Open navigation menu"
+              onClick={() => setDrawerOpen(true)}
+            >
+              <Menu size={18} aria-hidden="true" />
+            </button>
+
+            <form
+              className="topbar-search"
+              role="search"
+              onSubmit={handleGlobalSearch}
+            >
+              <Search size={15} aria-hidden="true" />
+              <input
+                ref={searchInputRef}
+                type="search"
+                value={globalQuery}
+                onChange={(event) => setGlobalQuery(event.target.value)}
+                placeholder="Search people, departments, or clubs..."
+                aria-label="Search institutional directory"
+              />
+              <kbd className="kbd-hint" aria-hidden="true">
+                ⌘K
+              </kbd>
+            </form>
           </div>
+
           <div className="topbar-right">
-            <span className="read-only">
-              <Database size={14} /> Read only
-            </span>
+            <label className="theme-select-wrap">
+              <span className="sr-only">Color theme</span>
+              <select
+                className="theme-select"
+                aria-label="Color theme"
+                value={theme}
+                onChange={(event) =>
+                  changeTheme(event.target.value as ThemeChoice)
+                }
+              >
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+                <option value="system">System</option>
+              </select>
+            </label>
           </div>
         </header>
-        <div className="page-wrap">
-          <Routes>
-            <Route path="/" element={<DashboardPage />} />
-            <Route path="/people" element={<DirectoryPage kind="people" />} />
-            <Route
-              path="/laboratories"
-              element={<DirectoryPage kind="labs" />}
-            />
-            <Route
-              path="/programs"
-              element={<DirectoryPage kind="programs" />}
-            />
-            <Route path="/entities/:id" element={<EntityPage />} />
-            <Route path="/graph" element={<GraphPage />} />
-            <Route path="/data-quality" element={<DataQualityPage />} />
-            <Route path="/about" element={<AboutPage />} />
-            <Route path="*" element={<NotFound />} />
-          </Routes>
-        </div>
-        <footer className="page-footer">
-          <span>
-            INFONET <b>·</b> SIT Computer Science & Engineering
-          </span>
-          <span>Source data may require review</span>
-        </footer>
-      </main>
-    </div>
-  );
-}
 
-function PageHeading({
-  eyebrow,
-  title,
-  description,
-  action,
-}: {
-  eyebrow: string;
-  title: string;
-  description: string;
-  action?: ReactNode;
-}) {
-  return (
-    <div className="page-heading">
-      <div>
-        <div className="eyebrow">{eyebrow}</div>
-        <h1>{title}</h1>
-        <p>{description}</p>
-      </div>
-      {action}
-    </div>
-  );
-}
-function LoadingState({ label = "Loading live data" }: { label?: string }) {
-  return (
-    <div className="loading-card" role="status">
-      <span className="spinner" />
-      <span>{label}</span>
-    </div>
-  );
-}
-function ErrorState({ error, retry }: { error: unknown; retry: () => void }) {
-  return (
-    <div className="state-card error-state">
-      <div className="state-icon danger">
-        <Activity size={20} />
-      </div>
-      <div>
-        <h3>We couldn’t load this data</h3>
-        <p>{getErrorMessage(error)}</p>
-        <button className="button button-outline button-small" onClick={retry}>
-          <RefreshCw size={14} /> Try again
-        </button>
-      </div>
-    </div>
-  );
-}
-function EmptyState({ title, detail }: { title: string; detail: string }) {
-  return (
-    <div className="empty-state">
-      <div className="state-icon">
-        <Search size={19} />
-      </div>
-      <h3>{title}</h3>
-      <p>{detail}</p>
-    </div>
-  );
-}
-function StatusBadge({ code, label }: { code?: string; label?: string }) {
-  const text =
-    label ??
-    (code === "inferred_link"
-      ? "Inferred · needs review"
-      : code === "user_confirmed_assertion"
-        ? "User-confirmed · not independently verified"
-        : code === "unverified_claim"
-          ? "Unverified source claim"
-          : code === "unresolved_conflict"
-            ? "Conflict unresolved"
-            : code === "not_recorded"
-              ? "Not recorded"
-              : "Source-stated · needs review");
-  const kind =
-    code === "user_confirmed_assertion"
-      ? "confirmed"
-      : code === "unresolved_conflict"
-        ? "conflict"
-        : code === "inferred_link" || code === "unverified_claim"
-          ? "review"
-          : "neutral";
-  return (
-    <span className={`status-badge badge-${kind}`}>
-      <span className="badge-indicator" />
-      {text}
-    </span>
-  );
-}
-function MetricCard({
-  label,
-  value,
-  icon: Icon,
-  note,
-  to,
-}: {
-  label: string;
-  value: number | string;
-  icon: typeof Users;
-  note: string;
-  to?: string;
-}) {
-  const body = (
-    <>
-      <div className="metric-top">
-        <span className="metric-label">{label}</span>
-        <span className="metric-icon">
-          <Icon size={17} />
-        </span>
-      </div>
-      <div className="metric-value">{value}</div>
-      <div className="metric-note">{note}</div>
-    </>
-  );
-  return to ? (
-    <NavLink to={to} className="metric-card metric-link">
-      {body}
-      <ArrowRight className="metric-arrow" size={15} />
-    </NavLink>
-  ) : (
-    <div className="metric-card">{body}</div>
-  );
-}
-
-function DashboardPage() {
-  const { data, error, loading, retry } = useResource(async (signal) => {
-    const [summary, health] = await Promise.all([
-      api.summary(signal),
-      api.health(signal),
-    ]);
-    return { summary, health };
-  }, "dashboard");
-  const quality = useResource(
-    (signal) => api.dataQuality(signal),
-    "dashboard-quality",
-  );
-  const conflictCount = quality.data?.items.filter(
-    (item) => item.kind === "conflict",
-  ).length;
-  const unverifiedClaimCount = quality.data?.items.filter(
-    (item) => item.kind === "source_claim",
-  ).length;
-  return (
-    <>
-      <PageHeading
-        eyebrow="DEPARTMENT OVERVIEW"
-        title="A connected view of CSE."
-        description="Explore people, programmes, laboratories and the relationships between them."
-        action={
-          data?.health.database === "up" && data.health.data_loaded ? (
-            <span className="dataset-chip">
-              <span className="live-dot" /> Live dataset
-            </span>
-          ) : undefined
-        }
-      />
-      {loading && (
-        <LoadingState label="Connecting to the INFONET knowledge graph" />
-      )}
-      {error && <ErrorState error={error} retry={retry} />}
-      {data && (
-        <>
-          {data.health.database !== "up" && (
-            <div className="notice notice-danger">
-              <Database size={17} />
-              <div>
-                <strong>Database unavailable</strong>
-                <span>
-                  The API is online, but live knowledge graph data cannot be
-                  loaded right now.
-                </span>
+        {drawerOpen && (
+          <>
+            <div
+              className="drawer-scrim"
+              onClick={() => {
+                setDrawerOpen(false);
+                menuButtonRef.current?.focus();
+              }}
+              aria-hidden="true"
+            />
+            <div
+              id="mobile-nav-drawer"
+              className="mobile-drawer"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Primary navigation"
+            >
+              <div className="mobile-drawer-header">
+                <div className="brand-lockup" style={{ padding: 0 }}>
+                  <BrandCrest />
+                  <span className="brand-wordmark">INFONET</span>
+                </div>
+                <button
+                  ref={drawerCloseRef}
+                  type="button"
+                  className="icon-btn"
+                  aria-label="Close navigation menu"
+                  onClick={() => {
+                    setDrawerOpen(false);
+                    menuButtonRef.current?.focus();
+                  }}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+              <nav className="mobile-drawer-nav" aria-label="Mobile navigation">
+                {navItems.map(({ to, label, end, icon: Icon }) => (
+                  <NavLink
+                    key={to}
+                    to={to}
+                    end={end}
+                    onClick={() => setDrawerOpen(false)}
+                    className={({ isActive }) => {
+                      const active =
+                        isActive ||
+                        (to === "/departments" && isDepartmentsSubroute);
+                      return `mobile-drawer-link ${active ? "active" : ""}`;
+                    }}
+                  >
+                    <Icon size={17} aria-hidden="true" />
+                    <span>{label}</span>
+                  </NavLink>
+                ))}
+              </nav>
+              <div className="mobile-drawer-footer">
+                <label>
+                  <span className="rail-heading">Color theme</span>
+                  <select
+                    className="theme-select"
+                    style={{ width: "100%", marginTop: "0.25rem" }}
+                    aria-label="Mobile color theme"
+                    value={theme}
+                    onChange={(event) =>
+                      changeTheme(event.target.value as ThemeChoice)
+                    }
+                  >
+                    <option value="light">Light</option>
+                    <option value="dark">Dark</option>
+                    <option value="system">System</option>
+                  </select>
+                </label>
               </div>
             </div>
-          )}
-          {data.health.database === "up" && !data.health.data_loaded && (
-            <div className="notice notice-warn">
-              <Database size={17} />
-              <div>
-                <strong>No dataset loaded</strong>
-                <span>
-                  The database is reachable, but it does not currently contain
-                  INFONET data.
-                </span>
-              </div>
+          </>
+        )}
+
+        <main
+          id="main-content"
+          ref={mainRef}
+          className="main-content"
+          tabIndex={-1}
+        >
+          {isWorkspace ? (
+            <Routes>
+              <Route path="/graph" element={<GraphPage />} />
+            </Routes>
+          ) : (
+            <div className="page-container">
+              <Routes>
+                <Route path="/" element={<OverviewPage />} />
+                <Route path="/departments" element={<DepartmentsPage />} />
+                <Route path="/people" element={<DirectoryPage kind="people" />} />
+                <Route
+                  path="/laboratories"
+                  element={<DirectoryPage kind="labs" />}
+                />
+                <Route
+                  path="/programs"
+                  element={<DirectoryPage kind="programs" />}
+                />
+                <Route path="/organizations" element={<OrganizationsPage />} />
+                <Route path="/entities/:id" element={<EntityPage />} />
+                <Route path="/timetable" element={<TimetablePage />} />
+                <Route path="/calendar" element={<AcademicCalendarPage />} />
+                <Route path="/data-quality" element={<DataQualityPage />} />
+                <Route path="/about" element={<AboutPage />} />
+                <Route path="*" element={<NotFound />} />
+              </Routes>
             </div>
           )}
-          <div className="overview-banner">
-            <div className="banner-icon">
-              <BookOpen size={20} />
-            </div>
-            <div className="banner-copy">
-              <span className="banner-kicker">
-                SIDDAGANGA INSTITUTE OF TECHNOLOGY <i>·</i> TUMAKURU
+        </main>
+
+        {!isWorkspace && (
+          <footer className="site-footer">
+            <div className="site-footer-inner">
+              <span>
+                INFONET · {SIT_IDENTITY.name} · {SIT_IDENTITY.accreditation}
               </span>
-              <h2>
-                {data.summary.department.name ??
-                  "Department information not recorded"}
-              </h2>
-              <p>
-                {data.summary.department.description ??
-                  "A department description has not been recorded in the current dataset."}
-              </p>
+              <div className="footer-links">
+                <NavLink to="/about">About INFONET</NavLink>
+              </div>
+            </div>
+          </footer>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ── Overview (Modernist Institutional Portal Home) ── */
+const OVERVIEW_PREVIEW_YEAR = 2026;
+const OVERVIEW_PREVIEW_MONTH = 10; // November 2026 (0-indexed)
+
+function OverviewPage() {
+  const summaryRes = useResource(
+    (signal) => api.summary(signal),
+    "overview-summary",
+  );
+  const data = summaryRes.data;
+  const [selectedDay, setSelectedDay] = useState(21);
+
+  const novemberEvents = useMemo(
+    () =>
+      ACADEMIC_CALENDAR_EVENTS.filter((evt) =>
+        evt.startDate.startsWith("2026-11-"),
+      ),
+    [],
+  );
+
+  const eventDaysInNov = useMemo(() => {
+    const days = new Set<number>();
+    for (const evt of novemberEvents) {
+      const start = Number(evt.startDate.slice(8, 10));
+      const end = evt.endDate.startsWith("2026-11-")
+        ? Number(evt.endDate.slice(8, 10))
+        : 30;
+      for (let d = start; d <= end; d += 1) days.add(d);
+    }
+    return days;
+  }, [novemberEvents]);
+
+  const selectedIso = `2026-11-${String(selectedDay).padStart(2, "0")}`;
+  const selectedEvents = useMemo(
+    () =>
+      ACADEMIC_CALENDAR_EVENTS.filter(
+        (evt) => evt.startDate <= selectedIso && selectedIso <= evt.endDate,
+      ),
+    [selectedIso],
+  );
+  const featuredEvent = selectedEvents[0] ?? novemberEvents[0];
+
+  const miniDays = useMemo(() => {
+    const firstWeekday = new Date(
+      OVERVIEW_PREVIEW_YEAR,
+      OVERVIEW_PREVIEW_MONTH,
+      1,
+    ).getDay();
+    const totalDays = new Date(
+      OVERVIEW_PREVIEW_YEAR,
+      OVERVIEW_PREVIEW_MONTH + 1,
+      0,
+    ).getDate();
+    const cells: Array<{ day: number; inMonth: boolean }> = [];
+    for (let i = 0; i < firstWeekday; i += 1) {
+      cells.push({ day: 0, inMonth: false });
+    }
+    for (let d = 1; d <= totalDays; d += 1) {
+      cells.push({ day: d, inMonth: true });
+    }
+    return cells;
+  }, []);
+
+  const orgCount = data
+    ? data.counts.clubs + data.counts.student_organizations
+    : null;
+
+  return (
+    <>
+      <section className="overview-hero" aria-labelledby="overview-title">
+        <div>
+          <h1 id="overview-title">
+            {data?.institution?.name ?? SIT_IDENTITY.name}
+          </h1>
+          <p>
+            Explore the institutional knowledge graph and discover verified
+            connections across academic departments, faculty, laboratories,
+            programs, and student organizations.
+          </p>
+          <div className="overview-hero-actions">
+            <NavLink to="/graph" className="btn btn-primary">
+              Open Knowledge Graph <ArrowRight size={15} aria-hidden="true" />
+            </NavLink>
+            <NavLink to="/departments" className="btn">
+              Browse Departments
+            </NavLink>
+            {data?.institution?.source_url && (
               <a
-                href={data.summary.department.source_url ?? undefined}
+                href={data.institution.source_url}
                 target="_blank"
                 rel="noreferrer"
-                className={`source-link ${data.summary.department.source_url ? "" : "disabled-link"}`}
+                className="inline-link"
               >
-                View source page <ExternalLink size={13} />
+                View institution source{" "}
+                <ExternalLink size={13} aria-hidden="true" />
               </a>
-            </div>
-            <div className="banner-index">
-              <span>DEPARTMENT</span>
-              <strong>
-                {String(data.summary.department_count).padStart(2, "0")}
-              </strong>
-              <small>in current dataset</small>
-            </div>
+            )}
           </div>
-          <div className="section-row">
-            <div>
-              <div className="section-eyebrow">AT A GLANCE</div>
-              <h2 className="section-title">Department snapshot</h2>
+        </div>
+
+        <div className="overview-hero-meta">
+          <strong>{SIT_IDENTITY.trust}</strong>
+          <span>
+            <MapPin
+              size={14}
+              aria-hidden="true"
+              style={{
+                display: "inline",
+                verticalAlign: "-2px",
+                marginRight: "0.35rem",
+              }}
+            />
+            {SIT_IDENTITY.addressLine1}, {SIT_IDENTITY.addressLine2}
+          </span>
+          <span>{SIT_IDENTITY.accreditation}</span>
+        </div>
+      </section>
+
+      <section className="metric-strip" aria-label="Institutional counts">
+        <NavLink to="/people" className="metric-tile">
+          <span className="metric-tile-icon" aria-hidden="true">
+            <Users size={20} />
+          </span>
+          <div>
+            <div className="metric-tile-value">
+              {data ? data.counts.people : "—"}
             </div>
-            <span className="computed-note">
-              Counts computed from loaded graph data
-            </span>
+            <div className="metric-tile-label">People</div>
           </div>
-          <div className="metric-grid">
-            <MetricCard
-              label="Faculty"
-              value={data.summary.counts.faculty}
-              note="Academic staff"
-              icon={Users}
-              to="/people"
-            />
-            <MetricCard
-              label="Support staff"
-              value={data.summary.counts.support_staff}
-              note="People directory"
-              icon={Users}
-              to="/people"
-            />
-            <MetricCard
-              label="Laboratories"
-              value={data.summary.counts.laboratories}
-              note="Facilities listed"
-              icon={FlaskConical}
-              to="/laboratories"
-            />
-            <MetricCard
-              label="Program records"
-              value={data.summary.counts.programs}
-              note="Includes unresolved conflict"
-              icon={GraduationCap}
-              to="/programs"
-            />
+        </NavLink>
+
+        <NavLink to="/departments" className="metric-tile">
+          <span className="metric-tile-icon" aria-hidden="true">
+            <Building2 size={20} />
+          </span>
+          <div>
+            <div className="metric-tile-value">
+              {data ? data.department_count : "—"}
+            </div>
+            <div className="metric-tile-label">Departments</div>
           </div>
-          <div className="lower-grid">
-            <section className="panel graph-teaser">
-              <div className="panel-heading">
-                <div>
-                  <div className="section-eyebrow">RELATIONSHIPS</div>
-                  <h2>Explore the graph</h2>
-                </div>
-                <NavLink className="text-link" to="/graph">
-                  Open graph <ArrowRight size={14} />
-                </NavLink>
-              </div>
-              <div className="graph-stats">
-                <div className="graph-visual">
-                  <span className="graph-node node-a" />
-                  <span className="graph-node node-b" />
-                  <span className="graph-node node-c" />
-                  <span className="graph-line line-a" />
-                  <span className="graph-line line-b" />
-                </div>
-                <div>
-                  <div className="big-stat">
-                    {data.summary.counts.relationships}
-                    <span> relationships</span>
-                  </div>
-                  <p>
-                    {data.summary.data_status.relationships_inferred} inferred
-                    links need review
-                  </p>
-                </div>
-              </div>
-              <div className="relation-legend">
-                <span>
-                  <i className="legend-dot inferred-dot" /> Inferred · needs
-                  review
-                </span>
-                <span>
-                  <i className="legend-dot confirmed-dot" /> User-confirmed ·
-                  not independently verified
-                </span>
-              </div>
-            </section>
-            <section className="panel quality-panel">
-              <div className="panel-heading">
-                <div>
-                  <div className="section-eyebrow">DATA INTEGRITY</div>
-                  <h2>Review & uncertainty</h2>
-                </div>
-                <NavLink
-                  className="quiet-icon-link"
-                  to="/data-quality"
-                  aria-label="Open data quality"
-                >
-                  <ArrowRight size={16} />
-                </NavLink>
-              </div>
-              <div className="quality-summary">
-                <div className="quality-number">
-                  {quality.data?.total ?? "—"}
-                </div>
-                <div>
-                  <strong>Open data-quality items</strong>
-                  <span>
-                    Source claims and records need careful interpretation.
+        </NavLink>
+
+        <NavLink to="/organizations" className="metric-tile">
+          <span className="metric-tile-icon" aria-hidden="true">
+            <Compass size={20} />
+          </span>
+          <div>
+            <div className="metric-tile-value">{orgCount ?? "—"}</div>
+            <div className="metric-tile-label">Clubs &amp; Organizations</div>
+          </div>
+        </NavLink>
+
+        <NavLink to="/graph" className="metric-tile">
+          <span className="metric-tile-icon" aria-hidden="true">
+            <Share2 size={20} />
+          </span>
+          <div>
+            <div className="metric-tile-value">
+              {data ? data.counts.relationships : "—"}
+            </div>
+            <div className="metric-tile-label">Relationships</div>
+          </div>
+        </NavLink>
+      </section>
+
+      <div className="overview-grid-2">
+        <section className="card" aria-labelledby="directories-card-title">
+          <div className="card-header">
+            <h2 id="directories-card-title">Institutional Directories</h2>
+            <NavLink to="/departments" className="inline-link">
+              View all <ArrowRight size={13} aria-hidden="true" />
+            </NavLink>
+          </div>
+          <ul className="activity-list">
+            <li>
+              <NavLink to="/departments" className="activity-row">
+                <span className="activity-row-main">
+                  <span className="activity-row-icon" aria-hidden="true">
+                    <Building2 size={16} />
                   </span>
+                  <span>
+                    <strong>Academic Departments</strong>
+                    <span>
+                      {data
+                        ? `${data.department_count} departments indexed`
+                        : "Browse SIT departments"}
+                    </span>
+                  </span>
+                </span>
+                <ArrowRight size={14} aria-hidden="true" />
+              </NavLink>
+            </li>
+            <li>
+              <NavLink to="/people" className="activity-row">
+                <span className="activity-row-main">
+                  <span className="activity-row-icon" aria-hidden="true">
+                    <Users size={16} />
+                  </span>
+                  <span>
+                    <strong>Faculty &amp; Staff</strong>
+                    <span>
+                      {data
+                        ? `${data.counts.faculty} faculty · ${data.counts.support_staff} support staff`
+                        : "Directory of institutional members"}
+                    </span>
+                  </span>
+                </span>
+                <ArrowRight size={14} aria-hidden="true" />
+              </NavLink>
+            </li>
+            <li>
+              <NavLink to="/laboratories" className="activity-row">
+                <span className="activity-row-main">
+                  <span className="activity-row-icon" aria-hidden="true">
+                    <Database size={16} />
+                  </span>
+                  <span>
+                    <strong>Laboratories &amp; Facilities</strong>
+                    <span>
+                      {data
+                        ? `${data.counts.laboratories} labs · ${data.counts.facilities} facilities`
+                        : "Research & teaching spaces"}
+                    </span>
+                  </span>
+                </span>
+                <ArrowRight size={14} aria-hidden="true" />
+              </NavLink>
+            </li>
+            <li>
+              <NavLink to="/programs" className="activity-row">
+                <span className="activity-row-main">
+                  <span className="activity-row-icon" aria-hidden="true">
+                    <GraduationCap size={16} />
+                  </span>
+                  <span>
+                    <strong>Degree Programs</strong>
+                    <span>
+                      {data
+                        ? `${data.counts.programs} programs · ${data.counts.specializations} specializations`
+                        : "UG, PG & doctoral programs"}
+                    </span>
+                  </span>
+                </span>
+                <ArrowRight size={14} aria-hidden="true" />
+              </NavLink>
+            </li>
+          </ul>
+        </section>
+
+        <section className="card" aria-labelledby="calendar-card-title">
+          <div className="card-header">
+            <h2 id="calendar-card-title">Academic Calendar</h2>
+            <NavLink to="/calendar" className="inline-link">
+              View calendar <ArrowRight size={13} aria-hidden="true" />
+            </NavLink>
+          </div>
+
+          <div className="mini-cal-split">
+            <div>
+              <div
+                style={{
+                  fontSize: "var(--text-meta)",
+                  fontWeight: 600,
+                  marginBottom: "var(--space-2)",
+                }}
+              >
+                November 2026
+              </div>
+              <div className="mini-cal-grid" role="grid" aria-label="November 2026 preview">
+                {["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map((d) => (
+                  <span key={d} className="mini-cal-head">
+                    {d}
+                  </span>
+                ))}
+                {miniDays.map((cell, idx) =>
+                  cell.inMonth ? (
+                    <button
+                      key={cell.day}
+                      type="button"
+                      onClick={() => setSelectedDay(cell.day)}
+                      className={`mini-cal-day ${
+                        selectedDay === cell.day ? "is-selected" : ""
+                      } ${eventDaysInNov.has(cell.day) ? "has-event" : ""}`}
+                      aria-label={`November ${cell.day}, 2026`}
+                      aria-pressed={selectedDay === cell.day}
+                    >
+                      {cell.day}
+                    </button>
+                  ) : (
+                    <span
+                      key={`pad-${idx}`}
+                      className="mini-cal-day is-outside"
+                      aria-hidden="true"
+                    />
+                  ),
+                )}
+              </div>
+            </div>
+
+            <div className="mini-cal-feature">
+              <span
+                style={{
+                  fontSize: "var(--text-label)",
+                  color: "var(--accent)",
+                  fontWeight: 600,
+                }}
+              >
+                {selectedIso}
+              </span>
+              {featuredEvent ? (
+                <>
+                  <strong style={{ fontSize: "var(--text-ui)" }}>
+                    {featuredEvent.title}
+                  </strong>
+                  <span
+                    style={{
+                      fontSize: "var(--text-label)",
+                      color: "var(--ink-2)",
+                    }}
+                  >
+                    {featuredEvent.category} · {ACADEMIC_CALENDAR_META.source}
+                  </span>
+                </>
+              ) : (
+                <span
+                  style={{
+                    fontSize: "var(--text-label)",
+                    color: "var(--ink-2)",
+                  }}
+                >
+                  No scheduled SIMS entry on this date.
+                </span>
+              )}
+              <div style={{ marginTop: "var(--space-2)" }}>
+                <NavLink to="/calendar" className="btn btn-sm">
+                  View details <ArrowRight size={12} aria-hidden="true" />
+                </NavLink>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div className="overview-grid-bottom">
+        <section className="card" aria-labelledby="graph-callout-title">
+          <div className="graph-preview-card">
+            <div>
+              <h2
+                id="graph-callout-title"
+                style={{ margin: "0 0 var(--space-2)", fontSize: "var(--text-section)" }}
+              >
+                Knowledge Graph
+              </h2>
+              <p
+                className="tabular"
+                style={{
+                  margin: "0 0 var(--space-4)",
+                  fontSize: "var(--text-meta)",
+                  color: "var(--ink-2)",
+                }}
+              >
+                {data
+                  ? `Explore ${data.counts.relationships} recorded relationships across ${data.department_count} departments, ${data.counts.people} people, ${data.counts.clubs} clubs, and ${data.counts.events} events.`
+                  : "Explore connected institutional entities and relationships in the interactive knowledge graph."}
+              </p>
+              <NavLink to="/graph" className="btn btn-primary">
+                Open Graph <ArrowRight size={14} aria-hidden="true" />
+              </NavLink>
+            </div>
+
+            <svg
+              className="graph-preview-svg"
+              viewBox="0 0 280 140"
+              aria-hidden="true"
+            >
+              <g stroke="currentColor" strokeOpacity="0.18" strokeWidth="1.5">
+                <line x1="88" y1="68" x2="152" y2="42" />
+                <line x1="88" y1="68" x2="162" y2="96" />
+                <line x1="88" y1="68" x2="42" y2="40" />
+                <line x1="152" y1="42" x2="226" y2="54" />
+                <line x1="162" y1="96" x2="226" y2="54" />
+                <line x1="162" y1="96" x2="218" y2="112" />
+              </g>
+              <circle cx="88" cy="68" r="14" fill="#356FEA" />
+              <text
+                x="88"
+                y="72"
+                textAnchor="middle"
+                fontSize="9"
+                fontWeight="700"
+                fill="#FFFFFF"
+              >
+                SIT
+              </text>
+              <circle cx="152" cy="42" r="9" fill="#4B6A88" />
+              <circle cx="162" cy="96" r="9" fill="#269B72" />
+              <circle cx="42" cy="40" r="7" fill="#6D5CAE" />
+              <circle cx="226" cy="54" r="8" fill="#B26B27" />
+              <circle cx="218" cy="112" r="7" fill="#2E7D8B" />
+            </svg>
+          </div>
+        </section>
+
+        <section className="card" aria-labelledby="quick-links-title">
+          <div className="card-header">
+            <h2 id="quick-links-title">Quick Links</h2>
+          </div>
+          <ul className="quick-links-list">
+            <li>
+              <NavLink to="/people">
+                <Users size={15} aria-hidden="true" />
+                <span>People</span>
+              </NavLink>
+            </li>
+            <li>
+              <NavLink to="/programs">
+                <GraduationCap size={15} aria-hidden="true" />
+                <span>Programs</span>
+              </NavLink>
+            </li>
+            <li>
+              <NavLink to="/laboratories">
+                <Database size={15} aria-hidden="true" />
+                <span>Laboratories</span>
+              </NavLink>
+            </li>
+            <li>
+              <NavLink to="/timetable">
+                <Clock size={15} aria-hidden="true" />
+                <span>Academic Timetable</span>
+              </NavLink>
+            </li>
+            <li>
+              <NavLink to="/about">
+                <Info size={15} aria-hidden="true" />
+                <span>About INFONET</span>
+              </NavLink>
+            </li>
+          </ul>
+        </section>
+      </div>
+    </>
+  );
+}
+
+/* ── Departments (Section 10.2) ── */
+function DepartmentsPage() {
+  const { data, error, loading, retry } = useResource(
+    (signal) => api.summary(signal),
+    "departments-summary",
+  );
+  const [search, setSearch] = useState("");
+
+  const filtered = useMemo(() => {
+    const list = data?.departments ?? [];
+    const q = search.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter(
+      (d) =>
+        (d.name ?? "").toLowerCase().includes(q) ||
+        (d.description ?? "").toLowerCase().includes(q),
+    );
+  }, [data, search]);
+
+  if (loading) {
+    return (
+      <>
+        <PageHeader title="Departments" />
+        <LoadingBlock label="Loading departments" rows={4} />
+      </>
+    );
+  }
+  if (error) {
+    return (
+      <>
+        <PageHeader title="Departments" />
+        <ErrorBlock error={error} retry={retry} />
+      </>
+    );
+  }
+  if (!data || data.departments.length === 0) {
+    return (
+      <>
+        <PageHeader title="Departments" />
+        <UnavailableBlock
+          title="No department records available"
+          detail="Department records are not available in the current INFONET dataset."
+          links={[
+            { label: "People", to: "/people" },
+            { label: "Laboratories", to: "/laboratories" },
+            { label: "Programs", to: "/programs" },
+          ]}
+        />
+      </>
+    );
+  }
+
+  // Single-department rule (Section 10.2): render its record directly when count === 1
+  if (data.departments.length === 1 && data.departments[0].id) {
+    return <DepartmentRecordLoader id={data.departments[0].id} />;
+  }
+
+  return (
+    <>
+      <PageHeader
+        title="Departments"
+        description="Academic departments represented in the live INFONET dataset."
+      />
+      <div className="toolbar">
+        <div className="search-box">
+          <Search size={16} aria-hidden="true" />
+          <input
+            aria-label="Search departments"
+            placeholder="Filter departments…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          {search && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              aria-label="Clear department search"
+              onClick={() => setSearch("")}
+            >
+              <X size={13} />
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="result-bar">
+        <span className="tabular">
+          Showing {filtered.length} of {data.departments.length} departments
+        </span>
+      </div>
+
+      {filtered.length === 0 ? (
+        <EmptyBlock
+          title="No matching departments"
+          detail="No departments match your filter."
+          action={
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => setSearch("")}
+            >
+              Clear filter
+            </button>
+          }
+        />
+      ) : (
+        <div className="dept-dossier-list">
+          {filtered.map((dept) => (
+            <article className="dept-dossier" key={dept.id ?? dept.name}>
+              <div className="dept-dossier-main">
+                <h2>
+                  {dept.id ? (
+                    <NavLink to={`/entities/${encodeURIComponent(dept.id)}`}>
+                      {dept.name ?? "Department name not recorded"}
+                    </NavLink>
+                  ) : (
+                    dept.name ?? "Department name not recorded"
+                  )}
+                </h2>
+                <p>
+                  {dept.description ??
+                    "No narrative description is recorded for this department in the current dataset."}
+                </p>
+                <div className="dept-dossier-links">
+                  {dept.id && (
+                    <NavLink
+                      className="btn btn-sm btn-primary"
+                      to={`/entities/${encodeURIComponent(dept.id)}`}
+                    >
+                      Open department record
+                    </NavLink>
+                  )}
+                  {dept.id && (
+                    <NavLink
+                      className="inline-link"
+                      to={`/graph?entity=${encodeURIComponent(dept.id)}`}
+                    >
+                      View in knowledge graph
+                    </NavLink>
+                  )}
+                  {dept.source_url && (
+                    <a
+                      href={dept.source_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-link"
+                    >
+                      Department source
+                    </a>
+                  )}
                 </div>
               </div>
-              <div className="quality-line">
-                <span>Unresolved conflicts</span>
-                <strong>{conflictCount ?? "—"}</strong>
+
+              <div>
+                <table
+                  className="dept-facts-table"
+                  aria-label={`${dept.name ?? "Department"} dataset summary`}
+                >
+                  <tbody>
+                    <tr>
+                      <th scope="row">Affiliated people</th>
+                      <td>{dept.counts.people}</td>
+                    </tr>
+                    <tr>
+                      <th scope="row">Academic programs</th>
+                      <td>{dept.counts.programs}</td>
+                    </tr>
+                    <tr>
+                      <th scope="row">Laboratories</th>
+                      <td>{dept.counts.laboratories}</td>
+                    </tr>
+                    <tr>
+                      <th scope="row">Facilities</th>
+                      <td>{dept.counts.facilities}</td>
+                    </tr>
+                    <tr>
+                      <th scope="row">Specializations</th>
+                      <td>{dept.counts.specializations}</td>
+                    </tr>
+                  </tbody>
+                </table>
               </div>
-              <div className="quality-line">
-                <span>Unverified source claims</span>
-                <strong>{unverifiedClaimCount ?? "—"}</strong>
-              </div>
-              <div className="quality-line">
-                <span>Inferred relationships</span>
-                <strong>
-                  {data.summary.data_status.relationships_inferred}
-                </strong>
-              </div>
-              <NavLink to="/data-quality" className="quality-footer">
-                Review data quality <ArrowRight size={14} />
-              </NavLink>
-            </section>
-          </div>
-          <div className="integrity-note">
-            <ShieldAlert size={16} />
-            <span>
-              Source-derived data may be incomplete or require review. INFONET
-              does not independently verify these records.
-            </span>
-            <NavLink to="/about">About data status</NavLink>
-          </div>
-        </>
+            </article>
+          ))}
+        </div>
       )}
     </>
   );
 }
 
+function DepartmentRecordLoader({ id }: { id: string }) {
+  const { data, error, loading, retry } = useResource(
+    (signal) => api.entity(id, signal),
+    `department:${id}`,
+  );
+  if (loading) return <LoadingBlock label="Loading department record" rows={6} />;
+  if (error) return <ErrorBlock error={error} retry={retry} />;
+  if (!data) return null;
+  return <EntityDetailView data={data} showBreadcrumb={false} />;
+}
+
+/* ── People, Laboratories & Programs Directories (Section 10.3) ── */
 type DirectoryKind = "people" | "labs" | "programs";
 const directoryConfig: Record<
   DirectoryKind,
-  { title: string; eyebrow: string; description: string; icon: typeof Users }
+  { title: string; description: string }
 > = {
   people: {
     title: "People",
-    eyebrow: "DIRECTORY",
-    description: "Find faculty and support staff in the CSE department.",
-    icon: Users,
+    description: "People recorded across the INFONET institutional dataset.",
   },
   labs: {
     title: "Laboratories",
-    eyebrow: "INFRASTRUCTURE",
-    description: "Browse the laboratories listed for the CSE department.",
-    icon: FlaskConical,
+    description: "Laboratories recorded in the institutional dataset.",
   },
   programs: {
-    title: "Academic programs",
-    eyebrow: "ACADEMICS",
+    title: "Programs",
     description:
-      "Explore program records while keeping unresolved source conflicts visible.",
-    icon: GraduationCap,
+      "Academic programs recorded in the dataset, with unresolved source conflicts preserved separately.",
   },
 };
+
 function DirectoryPage({ kind }: { kind: DirectoryKind }) {
-  const searchParams = new URLSearchParams(window.location.search);
+  const [searchParams, setSearchParams] = useSearchParams();
   const [input, setInput] = useState(searchParams.get("q") ?? "");
   const [category, setCategory] = useState(searchParams.get("category") ?? "");
-  const [roleTitle, setRoleTitle] = useState("");
-  const [level, setLevel] = useState("");
-  const [page, setPage] = useState(0);
+  const [roleTitle, setRoleTitle] = useState(searchParams.get("role_title") ?? "");
+  const [level, setLevel] = useState(searchParams.get("level") ?? "");
+  const [page, setPage] = useState(Number(searchParams.get("page") ?? "0") || 0);
+  const [composing, setComposing] = useState(false);
+
   const query = useDebounced(input.trim());
-  const pageSize = 12;
+  const pageSize = 15;
+
   const filterFacets = useResource(
     (signal) => api.people({ limit: 1 }, signal),
     "people-filter-facets",
     kind === "people",
   );
+
+  const syncUrl = (next: {
+    q?: string;
+    category?: string;
+    role_title?: string;
+    level?: string;
+    page?: number;
+  }) => {
+    const params = new URLSearchParams();
+    if (next.q) params.set("q", next.q);
+    if (next.category) params.set("category", next.category);
+    if (next.role_title) params.set("role_title", next.role_title);
+    if (next.level) params.set("level", next.level);
+    if (next.page && next.page > 0) params.set("page", String(next.page));
+    setSearchParams(params, { replace: true });
+  };
+
   const loader = (signal: AbortSignal) =>
     kind === "people"
       ? api.people(
@@ -648,1055 +1163,733 @@ function DirectoryPage({ kind }: { kind: DirectoryKind }) {
             },
             signal,
           );
-  const { data, error, loading, retry } = useResource<
-    PageResult<EntitySummary>
-  >(loader, `${kind}:${query}:${category}:${roleTitle}:${level}:${page}`);
+
+  const { data, error, loading, retry } = useResource<PageResult<EntitySummary>>(
+    loader,
+    `${kind}:${query}:${category}:${roleTitle}:${level}:${page}`,
+    !composing,
+  );
+
   const config = directoryConfig[kind];
-  const Icon = config.icon;
+  const hasFilters = Boolean(input || category || roleTitle || level);
+
+  const clearAll = () => {
+    setInput("");
+    setCategory("");
+    setRoleTitle("");
+    setLevel("");
+    setPage(0);
+    setSearchParams({}, { replace: true });
+  };
+
   return (
     <>
-      <PageHeading
-        eyebrow={config.eyebrow}
-        title={config.title}
-        description={config.description}
+      <Breadcrumbs
+        items={[
+          { label: "Departments", to: "/departments" },
+          { label: config.title },
+        ]}
       />
+      <PageHeader title={config.title} description={config.description} />
+
       {kind === "programs" &&
         data?.items.some((item) =>
           Boolean(item.conflict || item.attributes.conflict_group),
         ) && (
-          <div className="notice notice-warn">
-            <ShieldAlert size={17} />
-            <div>
-              <strong>Conflicting records are preserved</strong>
-              <span>
-                Both evening-program entries remain listed. The available source
-                data does not resolve their level or duration disagreement.
-              </span>
-            </div>
-          </div>
+          <DataNotice tone="caution" title="Conflicting records are preserved">
+            Both evening-program records remain listed separately. The available
+            source data does not resolve their level or duration disagreement.
+          </DataNotice>
         )}
-      <section className="panel directory-panel">
-        <div className="directory-toolbar">
-          <label className="search-field">
-            <Search size={17} />
-            <span className="sr-only">Search {config.title.toLowerCase()}</span>
-            <input
-              value={input}
-              onChange={(event) => {
-                setInput(event.target.value);
+
+      <div className="toolbar">
+        <div className="search-box">
+          <Search size={16} aria-hidden="true" />
+          <input
+            aria-label={`Search ${config.title.toLowerCase()}`}
+            value={input}
+            onCompositionStart={() => setComposing(true)}
+            onCompositionEnd={(e) => {
+              setComposing(false);
+              setInput(e.currentTarget.value);
+            }}
+            onChange={(e) => {
+              const val = e.target.value;
+              setInput(val);
+              setPage(0);
+              syncUrl({ q: val.trim(), category, role_title: roleTitle, level, page: 0 });
+            }}
+            placeholder={`Search ${config.title.toLowerCase()}…`}
+          />
+          {input && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              aria-label={`Clear ${config.title.toLowerCase()} search`}
+              onClick={() => {
+                setInput("");
                 setPage(0);
+                syncUrl({ category, role_title: roleTitle, level, page: 0 });
               }}
-              placeholder={`Search ${config.title.toLowerCase()}…`}
-            />
-          </label>
-          {kind === "people" && (
-            <>
-              <label className="select-field">
-                <span className="sr-only">Filter by category</span>
-                <select
-                  value={category}
-                  onChange={(event) => {
-                    setCategory(event.target.value);
-                    setPage(0);
-                  }}
-                >
-                  <option value="">All categories</option>
-                  {Object.keys(
-                    filterFacets.data?.facets.person_category ?? {},
-                  ).map((value) => (
-                    <option value={value} key={value}>
-                      {value}
-                    </option>
-                  ))}
-                </select>
-                <ChevronRight size={14} />
-              </label>
-              <label className="select-field">
-                <span className="sr-only">Filter by role title</span>
-                <select
-                  value={roleTitle}
-                  onChange={(event) => {
-                    setRoleTitle(event.target.value);
-                    setPage(0);
-                  }}
-                >
-                  <option value="">All role titles</option>
-                  {[
-                    ...new Set([
-                      ...(roleTitle ? [roleTitle] : []),
-                      ...Object.keys(
-                        filterFacets.data?.facets.role_title ?? {},
-                      ),
-                    ]),
-                  ].map((value) => (
-                    <option value={value} key={value}>
-                      {value}
-                    </option>
-                  ))}
-                </select>
-                <ChevronRight size={14} />
-              </label>
-            </>
+            >
+              <X size={13} />
+            </button>
           )}
-          {kind === "programs" && (
-            <label className="select-field">
-              <span className="sr-only">Filter by level</span>
+        </div>
+
+        {kind === "people" && (
+          <>
+            <label>
+              <span className="sr-only">Filter by category</span>
               <select
-                value={level}
-                onChange={(event) => {
-                  setLevel(event.target.value);
+                className="filter-select"
+                value={category}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setCategory(val);
                   setPage(0);
+                  syncUrl({ q: input.trim(), category: val, role_title: roleTitle, page: 0 });
                 }}
               >
-                <option value="">All levels</option>
-                <option value="UG">Undergraduate (UG)</option>
-                <option value="PG">Postgraduate (PG)</option>
-                <option value="Research">Research</option>
+                <option value="">All categories</option>
+                {Object.keys(
+                  filterFacets.data?.facets.person_category ?? {},
+                ).map((value) => (
+                  <option value={value} key={value}>
+                    {value}
+                  </option>
+                ))}
               </select>
-              <ChevronRight size={14} />
             </label>
-          )}
-        </div>
-        <div className="results-caption">
+            <label>
+              <span className="sr-only">Filter by role title</span>
+              <select
+                className="filter-select"
+                value={roleTitle}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setRoleTitle(val);
+                  setPage(0);
+                  syncUrl({ q: input.trim(), category, role_title: val, page: 0 });
+                }}
+              >
+                <option value="">All role titles</option>
+                {[
+                  ...new Set([
+                    ...(roleTitle ? [roleTitle] : []),
+                    ...Object.keys(filterFacets.data?.facets.role_title ?? {}),
+                  ]),
+                ].map((value) => (
+                  <option value={value} key={value}>
+                    {value}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </>
+        )}
+
+        {kind === "programs" && (
+          <label>
+            <span className="sr-only">Filter by level</span>
+            <select
+              className="filter-select"
+              value={level}
+              onChange={(e) => {
+                const val = e.target.value;
+                setLevel(val);
+                setPage(0);
+                syncUrl({ q: input.trim(), level: val, page: 0 });
+              }}
+            >
+              <option value="">All levels</option>
+              <option value="UG">Undergraduate (UG)</option>
+              <option value="PG">Postgraduate (PG)</option>
+              <option value="Research">Research</option>
+            </select>
+          </label>
+        )}
+      </div>
+
+      <div className="result-bar" aria-live="polite">
+        <span className="tabular">
           {data ? (
             <>
-              <strong>{data.total}</strong> records <span>·</span>{" "}
-              {query ? <>matching “{query}”</> : "from current dataset"}
+              <strong>{data.total}</strong> records
+              {query ? ` matching “${query}”` : ""}
             </>
           ) : (
-            "Search the live INFONET dataset"
+            "Searching dataset…"
           )}
-        </div>
-        {loading && (
-          <div className="list-skeleton" aria-label="Loading results">
-            {Array.from({ length: 5 }, (_, index) => (
-              <div className="skeleton-row" key={index}>
-                <span />
-                <span />
-                <span />
-              </div>
-            ))}
-          </div>
+        </span>
+        {hasFilters && (
+          <button type="button" className="btn btn-sm" onClick={clearAll}>
+            Clear filters
+          </button>
         )}
-        {Boolean(error) && !loading && (
-          <ErrorState error={error} retry={retry} />
-        )}
-        {data && !loading && data.items.length === 0 && (
-          <EmptyState
-            title="No matching records"
-            detail="Try a different search or clear the selected filters."
-          />
-        )}
-        {data && !loading && data.items.length > 0 && (
-          <div className="record-list">
-            {data.items.map((item) => (
-              <RecordRow key={item.id} item={item} icon={Icon} kind={kind} />
-            ))}
-          </div>
-        )}
-        {data && data.total > pageSize && (
-          <div className="pagination">
-            <span>
-              Showing {page * pageSize + 1}–
-              {Math.min((page + 1) * pageSize, data.total)} of {data.total}
-            </span>
-            <div>
-              <button
-                aria-label="Previous page"
-                className="icon-button page-button"
-                disabled={page === 0}
-                onClick={() => setPage((value) => Math.max(0, value - 1))}
-              >
-                <ChevronLeft size={17} />
-              </button>
-              <span className="page-number">{page + 1}</span>
-              <button
-                aria-label="Next page"
-                className="icon-button page-button"
-                disabled={(page + 1) * pageSize >= data.total}
-                onClick={() => setPage((value) => value + 1)}
-              >
-                <ChevronRight size={17} />
-              </button>
-            </div>
-          </div>
-        )}
-      </section>
-      <div className="inline-footnote">
-        <Info size={14} /> Information is shown as stored. Missing values are
-        not inferred.
       </div>
+
+      {loading && <LoadingBlock label={`Loading ${config.title.toLowerCase()}`} rows={8} />}
+      {Boolean(error) && !loading && <ErrorBlock error={error} retry={retry} />}
+
+      {data && !loading && data.items.length === 0 && (
+        <EmptyBlock
+          title="No matching records"
+          detail="Try a different search or clear the selected filters."
+          action={
+            hasFilters ? (
+              <button type="button" className="btn btn-sm" onClick={clearAll}>
+                Clear filters
+              </button>
+            ) : undefined
+          }
+        />
+      )}
+
+      {data && !loading && data.items.length > 0 && (
+        <>
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">Name</th>
+                  {kind === "people" && (
+                    <>
+                      <th scope="col">Role title</th>
+                      <th scope="col">Category</th>
+                    </>
+                  )}
+                  {kind === "programs" && (
+                    <>
+                      <th scope="col">Level</th>
+                      <th scope="col">Duration</th>
+                    </>
+                  )}
+                  {kind === "labs" && <th scope="col">Details</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {data.items.map((item) => {
+                  const attr = item.attributes;
+                  const conflict = Boolean(item.conflict || attr.conflict_group);
+                  return (
+                    <tr key={item.id}>
+                      <td>
+                        <NavLink
+                          className="table-entity-link"
+                          to={`/entities/${encodeURIComponent(item.id)}`}
+                        >
+                          {item.name}
+                        </NavLink>
+                        {conflict && (
+                          <div className="compact-meta" style={{ marginTop: "0.25rem" }}>
+                            Conflict · both records retained
+                          </div>
+                        )}
+                      </td>
+                      {kind === "people" && (
+                        <>
+                          <td>
+                            {attr.role_title ? (
+                              String(attr.role_title)
+                            ) : (
+                              <span className="compact-meta">Not recorded</span>
+                            )}
+                          </td>
+                          <td>
+                            {attr.person_category ? (
+                              String(attr.person_category)
+                            ) : (
+                              <span className="compact-meta">Not recorded</span>
+                            )}
+                          </td>
+                        </>
+                      )}
+                      {kind === "programs" && (
+                        <>
+                          <td>
+                            {attr.level ? (
+                              String(attr.level)
+                            ) : (
+                              <span className="compact-meta">Not recorded</span>
+                            )}
+                          </td>
+                          <td className="tabular">
+                            {attr.duration ? (
+                              String(attr.duration)
+                            ) : (
+                              <span className="compact-meta">Not recorded</span>
+                            )}
+                          </td>
+                        </>
+                      )}
+                      {kind === "labs" && (
+                        <td>
+                          {attr.description ? (
+                            String(attr.description)
+                          ) : (
+                            <span className="compact-meta">Not recorded</span>
+                          )}
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <ul className="mobile-directory-list">
+            {data.items.map((item) => {
+              const attr = item.attributes;
+              const conflict = Boolean(item.conflict || attr.conflict_group);
+              return (
+                <li className="mobile-directory-item" key={item.id}>
+                  <NavLink
+                    className="table-entity-link"
+                    to={`/entities/${encodeURIComponent(item.id)}`}
+                  >
+                    {item.name}
+                  </NavLink>
+                  <div className="mobile-directory-fields">
+                    {kind === "people" && (
+                      <>
+                        <span>
+                          Role: {String(attr.role_title ?? "Not recorded")}
+                        </span>
+                        <span>
+                          Category:{" "}
+                          {String(attr.person_category ?? "Not recorded")}
+                        </span>
+                      </>
+                    )}
+                    {kind === "programs" && (
+                      <span>
+                        {[attr.level, attr.duration]
+                          .filter(Boolean)
+                          .join(" · ") || "Program details not recorded"}
+                      </span>
+                    )}
+                    {conflict && (
+                      <span className="compact-meta">
+                        Conflict · both records retained
+                      </span>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+
+      {data && data.total > pageSize && (
+        <div className="pagination-bar">
+          <span className="tabular">
+            Showing {page * pageSize + 1}–
+            {Math.min((page + 1) * pageSize, data.total)} of {data.total}
+          </span>
+          <div className="pagination-controls">
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={page === 0}
+              onClick={() => {
+                const next = Math.max(0, page - 1);
+                setPage(next);
+                syncUrl({ q: input.trim(), category, role_title: roleTitle, level, page: next });
+              }}
+            >
+              Previous
+            </button>
+            <span className="tabular">Page {page + 1}</span>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={(page + 1) * pageSize >= data.total}
+              onClick={() => {
+                const next = page + 1;
+                setPage(next);
+                syncUrl({ q: input.trim(), category, role_title: roleTitle, level, page: next });
+              }}
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      )}
     </>
   );
 }
-function RecordRow({
-  item,
-  icon: Icon,
-  kind,
-}: {
-  item: EntitySummary;
-  icon: typeof Users;
-  kind: DirectoryKind;
-}) {
-  const attr = item.attributes;
-  const conflict = Boolean(item.conflict || attr.conflict_group);
-  return (
-    <NavLink
-      to={`/entities/${encodeURIComponent(item.id)}`}
-      className="record-row"
-    >
-      <div className={`record-icon record-${kind}`}>
-        <Icon size={18} />
-      </div>
-      <div className="record-main">
-        <div className="record-title-line">
-          <strong>{item.name}</strong>
-          {conflict && (
-            <StatusBadge
-              code="unresolved_conflict"
-              label="Conflict · both records retained"
-            />
-          )}
-        </div>
-        <div className="record-subtitle">
-          {kind === "people"
-            ? String(
-                attr.role_title ?? attr.person_category ?? "Role not recorded",
-              )
-            : kind === "programs"
-              ? [attr.level, attr.duration].filter(Boolean).join(" · ") ||
-                "Program details not recorded"
-              : "Name listed · description not recorded"}
-        </div>
-      </div>
-      <div className="record-status">
-        <StatusBadge code={item.status.display_codes[0]} />
-        <ArrowRight size={15} />
-      </div>
-    </NavLink>
-  );
-}
 
+/* ── Entity & Department Detail View (Section 10.2 & 10.4) ── */
 function EntityPage() {
   const { id = "" } = useParams();
-  const navigate = useNavigate();
   const { data, error, loading, retry } = useResource(
     (signal) => api.entity(id, signal),
     `entity:${id}`,
   );
-  if (loading)
-    return (
-      <>
-        <button className="back-link" onClick={() => navigate(-1)}>
-          <ArrowLeft size={14} /> Back
-        </button>
-        <LoadingState label="Loading entity details" />
-      </>
-    );
-  if (error)
-    return (
-      <>
-        <button className="back-link" onClick={() => navigate(-1)}>
-          <ArrowLeft size={14} /> Back
-        </button>
-        <ErrorState error={error} retry={retry} />
-      </>
-    );
+  if (loading) {
+    return <LoadingBlock label="Loading record details" rows={6} />;
+  }
+  if (error) {
+    return <ErrorBlock error={error} retry={retry} />;
+  }
   if (!data) return null;
+  return <EntityDetailView data={data} showBreadcrumb />;
+}
+
+function EntityDetailView({
+  data,
+  showBreadcrumb,
+}: {
+  data: EntityDetail;
+  showBreadcrumb: boolean;
+}) {
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const e = data.entity;
+  const isDepartment = e.type === "Department";
+  const isOrganization =
+    e.type === "Club" || e.type === "StudentOrganization";
+  const hiddenOrgDescriptionFields = new Set([
+    "description",
+    "short_description",
+    "detailed_description",
+  ]);
+  const activeTab = searchParams.get("tab") ?? "overview";
+  const [deptPeopleFilter, setDeptPeopleFilter] = useState("");
+
+  const importantPersonFields = [
+    "role_title",
+    "directory_category",
+    "person_category",
+  ];
   const attrEntries = Object.entries(e.attributes).filter(
-    ([, value]) => value !== null && value !== "",
+    ([key, value]) =>
+      !(isOrganization && hiddenOrgDescriptionFields.has(key)) &&
+      value !== "" &&
+      (value !== null ||
+        (e.type === "Person" && importantPersonFields.includes(key))),
   );
-  const relatedGroups = Object.entries(data.related).flatMap(
-    ([group, entities]) => entities.map((item) => ({ group, item })),
+
+  const groupedRelated = Object.entries(data.related).filter(
+    ([, entities]) => entities.length > 0,
   );
+  const allRelated = groupedRelated.flatMap(([group, entities]) =>
+    entities.map((item) => ({ group, item })),
+  );
+
   const missing = [
     ...new Set([...(e.missing_fields ?? []), ...(e.absent_attributes ?? [])]),
   ];
+
+  const parentRoute =
+    e.type === "Person"
+      ? { label: "People", to: "/people" }
+      : e.type === "Laboratory"
+        ? { label: "Laboratories", to: "/laboratories" }
+        : e.type === "Program"
+          ? { label: "Programs", to: "/programs" }
+          : { label: "Departments", to: "/departments" };
+
+  const deptPeople = useMemo(
+    () => data.related.people ?? [],
+    [data.related.people],
+  );
+  const deptPrograms = data.related.programs ?? [];
+  const deptLabs = data.related.laboratories ?? [];
+  const filteredDeptPeople = useMemo(() => {
+    const q = deptPeopleFilter.trim().toLowerCase();
+    if (!q) return deptPeople;
+    return deptPeople.filter((p) =>
+      (p.entity_name ?? p.name ?? "").toLowerCase().includes(q),
+    );
+  }, [deptPeople, deptPeopleFilter]);
+
+  const setTab = (tab: string) => {
+    setSearchParams(tab === "overview" ? {} : { tab }, { replace: true });
+  };
+
   return (
     <>
-      <button className="back-link" onClick={() => navigate(-1)}>
-        <ArrowLeft size={14} /> Back to previous view
-      </button>
-      <div className="detail-header">
-        <div className={`record-icon record-${e.type.toLowerCase()}`}>
-          <EntityIcon type={e.type} />
-        </div>
-        <div>
-          <div className="eyebrow">{e.type.toUpperCase()} RECORD</div>
-          <h1>{e.name}</h1>
-          <div className="detail-badges">
-            {data.status.display_codes.map((code) => (
-              <StatusBadge key={code} code={code} />
-            ))}
-          </div>
-        </div>
-      </div>
-      {e.id === "DERIVED-PERSON-3e943445fa58" &&
-        relatedGroups.some(
-          ({ item }) => (item.rel_type ?? item.type_name) === "IS_HOD_OF",
-        ) && (
-          <div className="notice notice-blue">
-            <CheckCircle2 size={17} />
-            <div>
-              <strong>Current HOD · user-confirmed project assertion</strong>
-              <span>
-                This relationship was confirmed in project data on 26 Oct 2026.
-                It has not been independently verified against an official
-                institutional source.
-              </span>
-            </div>
-          </div>
-        )}
+      {showBreadcrumb && (
+        <Breadcrumbs items={[parentRoute, { label: e.name }]} />
+      )}
+
+      <PageHeader
+        title={e.name}
+        actions={
+          <>
+            <EntityMark type={e.type} />
+            <NavLink
+              className="btn btn-sm"
+              to={`/graph?entity=${encodeURIComponent(e.id)}`}
+            >
+              View in knowledge graph
+            </NavLink>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => navigate(-1)}
+            >
+              Back
+            </button>
+          </>
+        }
+      />
+
       {e.type === "Program" &&
         (e.attributes.conflict_group ||
           data.observations.some(
             (o) => o.observation_type === "ProgramConflict",
           )) && (
-          <div className="notice notice-warn">
-            <ShieldAlert size={17} />
-            <div>
-              <strong>Unresolved source conflict</strong>
-              <span>
-                This program is one of two preserved evening-program records.
-                Neither entry is treated as authoritative.
-              </span>
-            </div>
-          </div>
+          <DataNotice tone="caution" title="Unresolved source conflict">
+            This program is one of two preserved evening-program records.
+            Neither entry is treated as authoritative.
+          </DataNotice>
         )}
-      <div className="detail-grid">
-        <section className="panel detail-panel">
-          <div className="panel-heading">
-            <div>
-              <div className="section-eyebrow">RECORD</div>
-              <h2>Available information</h2>
-            </div>
-          </div>
-          {attrEntries.length ? (
-            <dl className="attribute-list">
-              {attrEntries.map(([key, value]) => (
-                <div key={key}>
-                  <dt>{humanize(key)}</dt>
-                  <dd>
-                    {key.endsWith("_url") ? (
-                      <a
-                        href={String(value)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="source-link"
-                      >
-                        Open stored link <ExternalLink size={12} />
-                      </a>
-                    ) : (
-                      String(value)
-                    )}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          ) : (
-            <EmptyState
-              title="No attributes recorded"
-              detail="The current API response does not include additional fields for this entity."
-            />
-          )}
-          {missing.length > 0 && (
-            <div className="missing-note">
-              <Info size={14} />
-              <span>Not recorded: {missing.map(humanize).join(", ")}</span>
-            </div>
-          )}
-        </section>
-        <section className="panel provenance-panel">
-          <div className="panel-heading">
-            <div>
-              <div className="section-eyebrow">EVIDENCE</div>
-              <h2>Provenance</h2>
-            </div>
-            <ShieldAlert size={17} />
-          </div>
-          <p className="panel-intro">
-            Source and review information as returned by the API.
-          </p>
-          <dl className="attribute-list compact-list">
-            {Object.entries(data.provenance)
-              .filter(([, value]) => value !== null && value !== undefined)
-              .map(([key, value]) => (
-                <div key={key}>
-                  <dt>{humanize(key)}</dt>
-                  <dd>
-                    {key === "source_url" ? (
-                      <a
-                        href={String(value)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="source-link"
-                      >
-                        Open source <ExternalLink size={12} />
-                      </a>
-                    ) : (
-                      String(value)
-                    )}
-                  </dd>
-                </div>
-              ))}
-          </dl>
-          {Object.values(data.provenance).every((value) => value == null) && (
-            <p className="muted-copy">
-              No provenance values were supplied for this record.
-            </p>
-          )}
-        </section>
-      </div>
-      {(relatedGroups.length > 0 ||
-        data.observations.length > 0 ||
-        data.notes.length > 0) && (
-        <section className="panel related-panel">
-          <div className="panel-heading">
-            <div>
-              <div className="section-eyebrow">CONTEXT</div>
-              <h2>Connections & notes</h2>
-            </div>
-          </div>
-          {relatedGroups.length > 0 && (
-            <div className="related-list">
-              {relatedGroups.map(({ group, item }, index) => {
-                const entityId = item.entity_id ?? item.id;
-                const relType =
-                  item.rel_type ?? item.type_name ?? group.toUpperCase();
-                return (
-                  <div className="related-item" key={`${entityId}-${index}`}>
-                    <GitBranch size={16} />
-                    <div className="related-copy">
-                      <strong>
-                        {humanize(relType)} <span>{item.direction}</span>
-                      </strong>
-                      {entityId ? (
-                        <NavLink
-                          to={`/entities/${encodeURIComponent(entityId)}`}
-                        >
-                          {item.entity_name ?? item.name ?? entityId}{" "}
-                          <ArrowRight size={13} />
-                        </NavLink>
-                      ) : (
-                        <span>
-                          {item.entity_name ??
-                            item.name ??
-                            "Linked entity name not provided"}
-                        </span>
-                      )}
-                      <StatusBadge code={item.status_code} />
-                      {item.source_url && (
-                        <a
-                          href={item.source_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="source-link"
-                        >
-                          Open relationship source <ExternalLink size={12} />
-                        </a>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-          {data.observations.map((obs) => (
-            <div className="observation-card" key={obs.id}>
-              <StatusBadge code={obs.status_code} />
-              <strong>{humanize(obs.observation_type)}</strong>
-              <p>
-                {obs.source_evidence ??
-                  obs.program_name ??
-                  "Source observation returned by the API."}
-              </p>
-              {obs.members?.map((member) => (
-                <div className="conflict-member" key={member.id}>
-                  <NavLink to={`/entities/${encodeURIComponent(member.id)}`}>
-                    Open preserved record <ArrowRight size={12} />
-                  </NavLink>
-                  <span>
-                    {[
-                      member.level,
-                      member.intake_count && `intake ${member.intake_count}`,
-                      member.duration,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </span>
-                </div>
-              ))}
-            </div>
-          ))}
-          {data.notes.map((note) => (
-            <div className="project-note" key={note.id}>
-              <span className="note-label">
-                PROJECT NOTE · {note.kind.replaceAll("_", " ")}
-              </span>
-              <p>{note.text}</p>
-              {note.source_refs.length > 0 && (
-                <small>References: {note.source_refs.join(" · ")}</small>
-              )}
-            </div>
-          ))}
-        </section>
-      )}
-    </>
-  );
-}
 
-function GraphPage() {
-  const { data, error, loading, retry } = useResource(
-    (signal) => api.graph(signal),
-    "graph",
-  );
-  const [selection, setSelection] = useState<{
-    kind: "node" | "edge";
-    id: string;
-    label: string;
-    type: string;
-    status: string;
-    source?: string | null;
-    verified?: boolean;
-  } | null>(null);
-  const [hiddenTypes, setHiddenTypes] = useState<string[]>([]);
-  const [instance, setInstance] = useState<Core | null>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!containerRef.current || !data) return;
-    let disposed = false;
-    let cy: Core | null = null;
-    void import("cytoscape").then(({ default: cytoscape }) => {
-      if (disposed || !containerRef.current) return;
-      cy = cytoscape({
-        container: containerRef.current,
-        elements: [...data.nodes, ...data.edges].map((element) => ({
-          group:
-            "data" in element && "source" in element.data
-              ? ("edges" as const)
-              : ("nodes" as const),
-          data: element.data,
-        })),
-        layout: {
-          name: "cose",
-          animate: false,
-          randomize: false,
-          fit: true,
-          padding: 45,
-          nodeRepulsion: () => 7000,
-          idealEdgeLength: () => 90,
-        },
-        minZoom: 0.15,
-        maxZoom: 4,
-        style: [
-          {
-            selector: "node",
-            style: {
-              "background-color": "#e8f0ed",
-              "border-color": "#6b8e7b",
-              "border-width": 1.5,
-              label: "",
-              color: "#33443c",
-              "font-size": "9px",
-              "font-family": "Inter, system-ui, sans-serif",
-              "text-wrap": "ellipsis",
-              "text-max-width": "105",
-              width: 21,
-              height: 21,
-              "text-valign": "bottom",
-              "text-margin-y": 7,
-              "text-background-color": "#fff",
-              "text-background-opacity": 0.9,
-              "text-background-padding": "2",
-            },
-          },
-          {
-            selector: 'node[type = "Department"], node:selected, node:active',
-            style: { label: "data(label)" },
-          },
-          {
-            selector: 'node[type = "Department"]',
-            style: {
-              "background-color": "#243e35",
-              "border-color": "#243e35",
-              width: 42,
-              height: 42,
-              color: "#fff",
-              "font-size": "11px",
-              "font-weight": 600,
-              "text-margin-y": 12,
-            },
-          },
-          {
-            selector: 'node[type = "Person"]',
-            style: { "background-color": "#e2eaf4", "border-color": "#8598b2" },
-          },
-          {
-            selector: 'node[type = "Program"]',
-            style: { "background-color": "#f3ead9", "border-color": "#b99d70" },
-          },
-          {
-            selector: 'node[type = "Laboratory"]',
-            style: { "background-color": "#e2eee7", "border-color": "#6b8e7b" },
-          },
-          {
-            selector: "edge",
-            style: {
-              width: 1.2,
-              "line-color": "#b9c8c0",
-              "target-arrow-color": "#b9c8c0",
-              "target-arrow-shape": "triangle",
-              "curve-style": "bezier",
-              opacity: 0.72,
-              label: "",
-            },
-          },
-          {
-            selector: "edge:selected, edge:active",
-            style: {
-              label: "data(type)",
-              "font-size": "8px",
-              color: "#65776c",
-              "text-background-color": "#fff",
-              "text-background-opacity": 0.9,
-              "text-background-padding": "2",
-            },
-          },
-          {
-            selector: 'edge[status_code = "user_confirmed_assertion"]',
-            style: {
-              "line-color": "#b88341",
-              "target-arrow-color": "#b88341",
-              width: 2.2,
-              "line-style": "dashed",
-            },
-          },
-          {
-            selector: "edge:selected, node:selected",
-            style: {
-              "overlay-color": "#658a78",
-              "overlay-opacity": 0.12,
-              "overlay-padding": 6,
-              "border-width": 3,
-            },
-          },
-        ],
-      });
-      cy.on("tap", "node", (event) => {
-        cy?.$(":selected").unselect();
-        event.target.select();
-        const d = event.target.data();
-        setSelection({
-          kind: "node",
-          id: d.id,
-          label: d.label,
-          type: d.type,
-          status:
-            (d.status_codes as string[] | undefined)?.[0] ?? "not_recorded",
-        });
-      });
-      cy.on("tap", "edge", (event) => {
-        cy?.$(":selected").unselect();
-        event.target.select();
-        const d = event.target.data();
-        setSelection({
-          kind: "edge",
-          id: d.id,
-          label: `${d.type}: ${cy?.getElementById(d.source).data("label")} → ${cy?.getElementById(d.target).data("label")}`,
-          type: d.type,
-          status: d.status_code,
-          source: d.source_url,
-          verified: d.independent_source_verified,
-        });
-      });
-      cy.on("tap", (event) => {
-        if (event.target === cy) {
-          cy?.$(":selected").unselect();
-          setSelection(null);
-        }
-      });
-      setInstance(cy);
-    });
-    return () => {
-      disposed = true;
-      cy?.destroy();
-      setInstance(null);
-    };
-  }, [data]);
-  useEffect(() => {
-    if (!instance) return;
-    instance.edges().forEach((edge) => {
-      edge.style(
-        "display",
-        hiddenTypes.includes(String(edge.data("type"))) ? "none" : "element",
-      );
-    });
-  }, [instance, hiddenTypes]);
-  const types = data?.meta.relationship_types ?? [];
-  const toggleType = (type: string) =>
-    setHiddenTypes((current) =>
-      current.includes(type)
-        ? current.filter((item) => item !== type)
-        : [...current, type],
-    );
-  return (
-    <>
-      <PageHeading
-        eyebrow="CONNECTED DATA"
-        title="Knowledge graph"
-        description="Explore how people, programmes, laboratories and the department connect."
-        action={
-          data && (
-            <span className="dataset-chip">
-              <span className="live-dot" /> {data.meta.node_count} nodes{" "}
-              <i>·</i> {data.meta.edge_count} relationships
-            </span>
-          )
-        }
-      />
-      {loading && <LoadingState label="Loading graph from the live API" />}
-      {error && <ErrorState error={error} retry={retry} />}
-      {data && (
-        <section className="graph-panel panel">
-          <div className="graph-toolbar">
-            <div className="filter-group">
-              <span className="filter-caption">RELATIONSHIPS</span>
-              {types.map((type) => (
-                <button
-                  key={type}
-                  className={`filter-chip ${hiddenTypes.includes(type) ? "filter-off" : ""} ${type === "IS_HOD_OF" ? "filter-hod" : ""}`}
-                  aria-pressed={!hiddenTypes.includes(type)}
-                  onClick={() => toggleType(type)}
-                >
-                  <i />
-                  {humanize(type)}
-                </button>
-              ))}
-            </div>
-            <div className="graph-controls">
-              <button
-                className="icon-button"
-                aria-label="Zoom in"
-                onClick={() =>
-                  instance?.zoom({
-                    level: instance.zoom() * 1.25,
-                    renderedPosition: {
-                      x: instance.width() / 2,
-                      y: instance.height() / 2,
-                    },
-                  })
-                }
-              >
-                ＋
-              </button>
-              <button
-                className="icon-button"
-                aria-label="Zoom out"
-                onClick={() =>
-                  instance?.zoom({
-                    level: instance.zoom() / 1.25,
-                    renderedPosition: {
-                      x: instance.width() / 2,
-                      y: instance.height() / 2,
-                    },
-                  })
-                }
-              >
-                −
-              </button>
-              <button
-                className="button button-outline button-small"
-                onClick={() => instance?.fit(undefined, 42)}
-              >
-                <ArrowDown size={14} /> Fit
-              </button>
-            </div>
-          </div>
-          <div className="graph-body">
-            <div className="cy-wrap">
-              <div
-                ref={containerRef}
-                className="cy-canvas"
-                role="img"
-                aria-label="Interactive knowledge graph. Use the search directory or select a graph element to inspect its details."
-              />
-              {data.meta.node_count === 0 && (
-                <EmptyState
-                  title="No graph nodes"
-                  detail="The live API returned an empty graph."
+      {isDepartment && (
+        <nav className="local-tabs" aria-label="Department sections">
+          {[
+            { id: "overview", label: "Overview" },
+            { id: "people", label: `People (${deptPeople.length})` },
+            { id: "programs", label: `Programs (${deptPrograms.length})` },
+            { id: "laboratories", label: `Laboratories (${deptLabs.length})` },
+            { id: "relationships", label: `Relationships (${allRelated.length})` },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              className={`local-tab ${activeTab === tab.id ? "active" : ""}`}
+              style={{ background: "transparent", borderTop: 0, borderLeft: 0, borderRight: 0 }}
+              aria-current={activeTab === tab.id ? "page" : undefined}
+              onClick={() => setTab(tab.id)}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </nav>
+      )}
+
+      <div className="layout-split">
+        <div className="layout-main">
+          {(!isDepartment || activeTab === "overview") && (
+            <RuledSection id="record-attributes" title="Available information">
+              {attrEntries.length > 0 ? (
+                <dl className="field-list">
+                  {attrEntries.map(([key, value]) => (
+                    <div className="field-row" key={key}>
+                      <dt>{humanize(key)}</dt>
+                      <dd>
+                        {value == null ? (
+                          <span className="compact-meta">Not available</span>
+                        ) : key.endsWith("_url") ? (
+                          <a
+                            href={String(value)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-link"
+                          >
+                            Open stored link
+                          </a>
+                        ) : (
+                          String(value)
+                        )}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : (
+                <EmptyBlock
+                  title="No attributes recorded"
+                  detail="The current API response does not include additional fields for this entity."
                 />
               )}
-            </div>
-            <aside className="graph-side">
-              <div className="graph-side-title">
-                <span>INSPECT</span>
-                {selection && (
-                  <button
-                    className="icon-button"
-                    aria-label="Clear selection"
-                    onClick={() => setSelection(null)}
-                  >
-                    <X size={15} />
-                  </button>
-                )}
+              {missing.length > 0 && (
+                <p className="compact-meta" style={{ marginTop: "0.75rem" }}>
+                  Not recorded: {missing.map(humanize).join(", ")}
+                </p>
+              )}
+            </RuledSection>
+          )}
+
+          {isDepartment && activeTab === "people" && (
+            <RuledSection id="dept-people" title="People">
+              <div className="toolbar">
+                <div className="search-box">
+                  <Search size={16} aria-hidden="true" />
+                  <input
+                    aria-label="Filter department people"
+                    placeholder="Filter people by name…"
+                    value={deptPeopleFilter}
+                    onChange={(ev) => setDeptPeopleFilter(ev.target.value)}
+                  />
+                </div>
               </div>
-              {selection ? (
-                <>
-                  <div className="inspect-type">
-                    {selection.kind} · {selection.type}
-                  </div>
-                  <h3>{selection.label}</h3>
-                  <code className="entity-id">{selection.id}</code>
-                  <StatusBadge code={selection.status} />
-                  {selection.kind === "node" ? (
-                    <NavLink
-                      className="button button-outline inspect-button"
-                      to={`/entities/${encodeURIComponent(selection.id)}`}
-                    >
-                      Open entity details <ArrowRight size={14} />
-                    </NavLink>
-                  ) : (
-                    <div className="inspect-facts">
-                      <div>
-                        <span>Independent source verification</span>
-                        <strong>{selection.verified ? "Yes" : "No"}</strong>
-                      </div>
-                      {selection.source && (
-                        <a
-                          href={selection.source}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="source-link"
-                        >
-                          Open stored source URL <ExternalLink size={12} />
-                        </a>
-                      )}
-                    </div>
-                  )}
-                </>
+              {filteredDeptPeople.length === 0 ? (
+                <EmptyBlock
+                  title="No people recorded"
+                  detail="No affiliated people matched in this department."
+                />
               ) : (
-                <div className="inspect-empty">
-                  <div className="state-icon">
-                    <Network size={18} />
+                <ul className="compact-list">
+                  {filteredDeptPeople.map((p, idx) => {
+                    const pid = p.entity_id ?? p.id;
+                    return (
+                      <li key={`${pid}-${idx}`}>
+                        {pid ? (
+                          <NavLink to={`/entities/${encodeURIComponent(pid)}`}>
+                            {p.entity_name ?? p.name ?? pid}
+                          </NavLink>
+                        ) : (
+                          <span>{p.entity_name ?? p.name ?? "Person"}</span>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </RuledSection>
+          )}
+
+          {isDepartment && activeTab === "programs" && (
+            <RuledSection id="dept-programs" title="Programs">
+              {deptPrograms.length === 0 ? (
+                <EmptyBlock
+                  title="No programs recorded"
+                  detail="No program relationships are recorded for this department."
+                />
+              ) : (
+                <ul className="compact-list">
+                  {deptPrograms.map((p, idx) => {
+                    const pid = p.entity_id ?? p.id;
+                    return (
+                      <li key={`${pid}-${idx}`}>
+                        {pid ? (
+                          <NavLink to={`/entities/${encodeURIComponent(pid)}`}>
+                            {p.entity_name ?? p.name ?? pid}
+                          </NavLink>
+                        ) : (
+                          <span>{p.entity_name ?? p.name ?? "Program"}</span>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </RuledSection>
+          )}
+
+          {isDepartment && activeTab === "laboratories" && (
+            <RuledSection id="dept-labs" title="Laboratories">
+              {deptLabs.length === 0 ? (
+                <EmptyBlock
+                  title="No laboratories recorded"
+                  detail="No laboratory relationships are recorded for this department."
+                />
+              ) : (
+                <ul className="compact-list">
+                  {deptLabs.map((l, idx) => {
+                    const lid = l.entity_id ?? l.id;
+                    return (
+                      <li key={`${lid}-${idx}`}>
+                        {lid ? (
+                          <NavLink to={`/entities/${encodeURIComponent(lid)}`}>
+                            {l.entity_name ?? l.name ?? lid}
+                          </NavLink>
+                        ) : (
+                          <span>{l.entity_name ?? l.name ?? "Laboratory"}</span>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </RuledSection>
+          )}
+
+          {(!isDepartment || activeTab === "relationships" || activeTab === "overview") &&
+            groupedRelated.length > 0 && (
+              <RuledSection id="record-relationships" title="Relationships">
+                {groupedRelated.map(([group, entities]) => (
+                  <div className="rel-group" key={group}>
+                    <h3>
+                      {humanize(group)} ({entities.length})
+                    </h3>
+                    <ul className="compact-list">
+                      {entities.map((item, idx) => {
+                        const entityId = item.entity_id ?? item.id;
+                        const relType =
+                          item.rel_type ?? item.type_name ?? group.toUpperCase();
+                        return (
+                          <li key={`${entityId}-${idx}`}>
+                            <span>
+                              <span className="compact-meta">
+                                {humanize(relType)} ({item.direction}) →{" "}
+                              </span>
+                              {entityId ? (
+                                <NavLink
+                                  to={`/entities/${encodeURIComponent(entityId)}`}
+                                >
+                                  {item.entity_name ?? item.name ?? entityId}
+                                </NavLink>
+                              ) : (
+                                item.entity_name ??
+                                item.name ??
+                                "Linked entity name not provided"
+                              )}
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
                   </div>
-                  <strong>Select a node or relationship</strong>
-                  <p>
-                    Choose a graph element to inspect its label, type and review
-                    status.
-                  </p>
+                ))}
+              </RuledSection>
+            )}
+        </div>
+
+        <aside className="layout-rail" aria-label="Record details">
+          <div className="rail-block">
+            <h2 className="rail-heading">Entity ID</h2>
+            <CopyIdButton id={e.id} />
+          </div>
+
+          <div className="rail-block">
+            <h2 className="rail-heading">Provenance</h2>
+            <dl className="rail-kv">
+              {data.provenance.source_url && (
+                <div>
+                  <dt>Source URL</dt>
+                  <dd>
+                    <a
+                      href={data.provenance.source_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-link"
+                    >
+                      Open source
+                    </a>
+                  </dd>
                 </div>
               )}
-              <div className="graph-legend">
-                <span className="filter-caption">STATUS KEY</span>
+              {data.provenance.source_section && (
                 <div>
-                  <i className="legend-line inferred-line" /> Inferred · needs
-                  review
+                  <dt>Source section</dt>
+                  <dd>{data.provenance.source_section}</dd>
                 </div>
-                <div>
-                  <i className="legend-line confirmed-line" /> User-confirmed ·
-                  not independently verified
-                </div>
-              </div>
-            </aside>
-          </div>
-          <div className="graph-foot">
-            <span>
-              Drag to pan <i>·</i> Scroll to zoom <i>·</i> Select nodes for
-              details
-            </span>
-            <span>Relationships and IDs are supplied by the API</span>
-          </div>
-        </section>
-      )}
-      {data && (
-        <details className="mobile-graph-records">
-          <summary>
-            Browse graph entities as a list{" "}
-            <span>{data.nodes.length} nodes</span>
-          </summary>
-          <div className="record-list">
-            {data.nodes.map((node) => (
-              <NavLink
-                key={node.data.id}
-                className="record-row"
-                to={`/entities/${encodeURIComponent(node.data.id)}`}
-              >
-                <span className="record-icon">
-                  <EntityIcon type={node.data.type} />
-                </span>
-                <span className="record-main">
-                  <strong>{node.data.label}</strong>
-                  <small>{node.data.type}</small>
-                </span>
-                <ArrowRight size={15} />
-              </NavLink>
-            ))}
-          </div>
-        </details>
-      )}
-    </>
-  );
-}
-
-function DataQualityPage() {
-  const { data, error, loading, retry } = useResource(
-    (signal) => api.dataQuality(signal),
-    "quality",
-  );
-  return (
-    <>
-      <PageHeading
-        eyebrow="DATA INTEGRITY"
-        title="Review the evidence."
-        description="Open questions, source limitations and confidence states returned by the INFONET API."
-        action={
-          data && (
-            <span className="dataset-chip">
-              <ShieldAlert size={14} /> {data.total} open items
-            </span>
-          )
-        }
-      />
-      <div className="notice notice-blue">
-        <Info size={17} />
-        <div>
-          <strong>Transparency is part of the dataset</strong>
-          <span>
-            These notes describe known limitations. INFONET does not
-            independently verify the source material.
-          </span>
-        </div>
-      </div>
-      {loading && <LoadingState label="Loading data-quality items" />}
-      {error && <ErrorState error={error} retry={retry} />}
-      {data && data.items.length === 0 && (
-        <EmptyState
-          title="No data-quality items returned"
-          detail="The live API returned no quality items."
-        />
-      )}
-      {data &&
-        data.items.map((item) => <QualityCard item={item} key={item.id} />)}
-    </>
-  );
-}
-function QualityCard({ item }: { item: DataQualityItem }) {
-  return (
-    <article className="quality-card panel">
-      <div className="quality-card-top">
-        <span className={`severity severity-${item.severity}`}>
-          {item.severity} priority
-        </span>
-        <span className="quality-id">{item.id}</span>
-      </div>
-      <h2>{item.title}</h2>
-      <p>{item.explanation}</p>
-      <div className="quality-meta">
-        <span>{humanize(item.kind)}</span>
-        <span>Origin: {humanize(item.origin)}</span>
-      </div>
-      {item.entity_refs.length > 0 && (
-        <div className="entity-ref-row">
-          <span>RELATED RECORDS</span>
-          {item.entity_refs.map((id) => (
-            <NavLink key={id} to={`/entities/${encodeURIComponent(id)}`}>
-              {id} <ArrowRight size={12} />
-            </NavLink>
-          ))}
-        </div>
-      )}
-      {item.source_refs.length > 0 && (
-        <div className="quality-sources">
-          <span>SOURCE REFERENCES</span>
-          <div>
-            {item.source_refs.map((reference) => (
-              <code key={reference}>{reference}</code>
-            ))}
-          </div>
-        </div>
-      )}
-      {item.route && item.route !== "/data-quality" && (
-        <NavLink className="text-link quality-action" to={item.route}>
-          View related information <ArrowRight size={14} />
-        </NavLink>
-      )}
-    </article>
-  );
-}
-
-function AboutPage() {
-  const { data, error, loading, retry } = useResource(
-    (signal) => api.about(signal),
-    "about",
-  );
-  return (
-    <>
-      <PageHeading
-        eyebrow="PROJECT CONTEXT"
-        title="About INFONET"
-        description="A read-only window into the CSE knowledge graph and the evidence behind it."
-      />
-      {loading && <LoadingState label="Loading project context" />}
-      {error && <ErrorState error={error} retry={retry} />}
-      {data && (
-        <>
-          <section className="panel about-intro">
-            <span className="about-icon">
-              <Network size={21} />
-            </span>
-            <div>
-              <div className="section-eyebrow">{data.scope.institution}</div>
-              <h2>{data.scope.department}</h2>
-              <p>
-                INFONET organizes available department information into a
-                connected graph so it can be browsed and inspected alongside its
-                source and review status.
-              </p>
-            </div>
-          </section>
-          <div className="about-grid">
-            {Object.entries(data.scope).map(([key, value]) => (
-              <div className="about-fact panel" key={key}>
-                <span>{humanize(key)}</span>
-                <strong>{value}</strong>
-              </div>
-            ))}
-          </div>
-          <section className="panel limitation-panel">
-            <div className="panel-heading">
-              <div>
-                <div className="section-eyebrow">READ WITH CONTEXT</div>
-                <h2>Known limitations</h2>
-              </div>
-              <span className="dataset-chip">
-                {data.known_limitations.length} notes
-              </span>
-            </div>
-            <div className="limitation-list">
-              {data.known_limitations.map((item) => (
-                <article key={item.id}>
-                  <span className="limitation-id">{item.id}</span>
-                  <div>
-                    <strong>{item.title}</strong>
-                    <p>{item.description}</p>
-                  </div>
-                </article>
-              ))}
-            </div>
-          </section>
-          <section className="panel run-panel">
-            <div className="panel-heading">
-              <div>
-                <div className="section-eyebrow">PIPELINE METADATA</div>
-                <h2>Source run</h2>
-              </div>
-              <Database size={17} />
-            </div>
-            {data.pipeline_run ? (
-              <dl className="attribute-list compact-list">
-                {Object.entries(data.pipeline_run)
-                  .filter(([, value]) => value)
+              )}
+            </dl>
+            {Object.values(data.provenance).every((v) => v == null) && (
+              <p className="compact-meta">No provenance values supplied.</p>
+            )}
+            <details className="technical-disclosure">
+              <summary>Record details</summary>
+              <dl className="rail-kv" style={{ marginTop: "0.5rem" }}>
+                {Object.entries(data.provenance)
+                  .filter(([, value]) => value !== null && value !== undefined)
                   .map(([key, value]) => (
                     <div key={key}>
                       <dt>{humanize(key)}</dt>
@@ -1704,13 +1897,1170 @@ function AboutPage() {
                     </div>
                   ))}
               </dl>
-            ) : (
-              <p className="muted-copy">
-                No pipeline run metadata was returned by the API.
-              </p>
-            )}
-          </section>
+            </details>
+          </div>
+
+          {data.observations.length > 0 && (
+            <div className="rail-block">
+              <h2 className="rail-heading">Observations</h2>
+              {data.observations.map((obs) => (
+                <div className="observation-item" key={obs.id}>
+                  <strong style={{ display: "block" }}>
+                    {humanize(obs.observation_type)}
+                  </strong>
+                  <p className="compact-meta" style={{ margin: "0.25rem 0 0" }}>
+                    {obs.source_evidence ??
+                      obs.program_name ??
+                      "Source observation returned by the API."}
+                  </p>
+                  {obs.members?.map((member) => (
+                    <div key={member.id} style={{ marginTop: "0.4rem" }}>
+                      <NavLink
+                        className="inline-link"
+                        to={`/entities/${encodeURIComponent(member.id)}`}
+                      >
+                        Open preserved record
+                      </NavLink>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          )}
+        </aside>
+      </div>
+    </>
+  );
+}
+
+/* ── Clubs & Organizations (Institutional Directory) ── */
+function formatOrgKind(kind: unknown): string {
+  if (kind === "professional_student_chapter") return "Professional Student Chapter";
+  if (kind === "student_organization") return "Independent Student Organization";
+  if (kind === "club") return "Club";
+  return typeof kind === "string" && kind ? humanize(kind) : "Not recorded";
+}
+
+function formatOrgCategory(category: unknown): string {
+  if (category === "multiple_categories_pending_review") {
+    return "Multiple categories (pending review)";
+  }
+  return typeof category === "string" && category ? humanize(category) : "Not recorded";
+}
+
+function OrganizationDirectorySection({
+  id,
+  title,
+  description,
+  items,
+  emptyLabel,
+}: {
+  id: string;
+  title: string;
+  description: string;
+  items: EntitySummary[];
+  emptyLabel: string;
+}) {
+  return (
+    <section className="ruled-section" aria-labelledby={id}>
+      <div className="section-header">
+        <div>
+          <h2 id={id}>{title}</h2>
+          <p className="compact-meta" style={{ margin: "0.25rem 0 0" }}>
+            {description}
+          </p>
+        </div>
+        <span className="pill-badge tabular">
+          {items.length} {items.length === 1 ? "entity" : "entities"}
+        </span>
+      </div>
+
+      {items.length === 0 ? (
+        <p className="compact-meta" style={{ margin: 0 }}>
+          {emptyLabel}
+        </p>
+      ) : (
+        <>
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">Organization</th>
+                  <th scope="col">Type</th>
+                  <th scope="col">Kind</th>
+                  <th scope="col">Category</th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((item) => {
+                  const attr = item.attributes;
+                  return (
+                    <tr key={item.id}>
+                      <td>
+                        <NavLink
+                          className="table-entity-link"
+                          to={`/entities/${encodeURIComponent(item.id)}`}
+                        >
+                          {item.name}
+                        </NavLink>
+                      </td>
+                      <td>
+                        <EntityMark type={item.type} />
+                      </td>
+                      <td>{formatOrgKind(attr.organization_kind)}</td>
+                      <td>{formatOrgCategory(attr.category)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <ul className="mobile-directory-list">
+            {items.map((item) => {
+              const attr = item.attributes;
+              return (
+                <li className="mobile-directory-item" key={item.id}>
+                  <NavLink
+                    className="table-entity-link"
+                    to={`/entities/${encodeURIComponent(item.id)}`}
+                  >
+                    {item.name}
+                  </NavLink>
+                  <div className="mobile-directory-fields">
+                    <EntityMark type={item.type} />
+                    <span>{formatOrgKind(attr.organization_kind)}</span>
+                    <span>{formatOrgCategory(attr.category)}</span>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
         </>
+      )}
+    </section>
+  );
+}
+
+function OrganizationsPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [input, setInput] = useState(searchParams.get("q") ?? "");
+  const [kindFilter, setKindFilter] = useState(searchParams.get("kind") ?? "");
+  const [categoryFilter, setCategoryFilter] = useState(
+    searchParams.get("category") ?? "",
+  );
+  const [composing, setComposing] = useState(false);
+
+  const query = useDebounced(input.trim());
+
+  const { data, error, loading, retry } = useResource(
+    (signal) =>
+      api.directory(
+        "Organization",
+        { q: query || undefined, limit: 100 },
+        signal,
+      ),
+    `organizations:${query}`,
+    !composing,
+  );
+
+  const syncUrl = (next: { q?: string; kind?: string; category?: string }) => {
+    const params = new URLSearchParams();
+    if (next.q) params.set("q", next.q);
+    if (next.kind) params.set("kind", next.kind);
+    if (next.category) params.set("category", next.category);
+    setSearchParams(params, { replace: true });
+  };
+
+  const kindOptions = useMemo(() => {
+    const values = new Set<string>();
+    if (kindFilter) values.add(kindFilter);
+    for (const item of data?.items ?? []) {
+      const k = item.attributes.organization_kind;
+      if (typeof k === "string" && k) values.add(k);
+    }
+    return [...values].sort();
+  }, [data, kindFilter]);
+
+  const categoryOptions = useMemo(() => {
+    const values = new Set<string>();
+    if (categoryFilter) values.add(categoryFilter);
+    for (const item of data?.items ?? []) {
+      const c = item.attributes.category;
+      if (typeof c === "string" && c) values.add(c);
+    }
+    return [...values].sort();
+  }, [data, categoryFilter]);
+
+  const filteredItems = useMemo(() => {
+    const items = data?.items ?? [];
+    return items.filter((item) => {
+      const k = String(item.attributes.organization_kind ?? "");
+      const c = String(item.attributes.category ?? "");
+      if (kindFilter && k !== kindFilter) return false;
+      if (categoryFilter && c !== categoryFilter) return false;
+      return true;
+    });
+  }, [data, kindFilter, categoryFilter]);
+
+  const groupedItems = useMemo(() => {
+    const groups: Record<OrganizationGroup, EntitySummary[]> = {
+      club: [],
+      professional_chapter: [],
+      independent_student_organization: [],
+    };
+    const needsReview: EntitySummary[] = [];
+    const seenIds = new Set<string>();
+
+    for (const item of filteredItems) {
+      if (seenIds.has(item.id)) continue;
+      seenIds.add(item.id);
+      const classification = classifyOrganization(item);
+      if (classification.needsReview) {
+        needsReview.push(item);
+      } else {
+        groups[classification.group].push(item);
+      }
+    }
+
+    return { groups, needsReview };
+  }, [filteredItems]);
+
+  const hasFilters = Boolean(input || kindFilter || categoryFilter);
+
+  const clearAll = () => {
+    setInput("");
+    setKindFilter("");
+    setCategoryFilter("");
+    setSearchParams({}, { replace: true });
+  };
+
+  return (
+    <>
+      <PageHeader
+        title="Clubs & Organizations"
+        description="Student clubs, professional student chapters, and independent student organizations listed in INFONET."
+      />
+
+      <div className="toolbar">
+        <div className="search-box">
+          <Search size={16} aria-hidden="true" />
+          <input
+            aria-label="Search clubs and organizations"
+            value={input}
+            onCompositionStart={() => setComposing(true)}
+            onCompositionEnd={(e) => {
+              setComposing(false);
+              setInput(e.currentTarget.value);
+            }}
+            onChange={(e) => {
+              const val = e.target.value;
+              setInput(val);
+              syncUrl({ q: val.trim(), kind: kindFilter, category: categoryFilter });
+            }}
+            placeholder="Search clubs & organizations…"
+          />
+          {input && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              aria-label="Clear organization search"
+              onClick={() => {
+                setInput("");
+                syncUrl({ kind: kindFilter, category: categoryFilter });
+              }}
+            >
+              <X size={13} />
+            </button>
+          )}
+        </div>
+
+        <label>
+          <span className="sr-only">Filter by organization kind</span>
+          <select
+            className="filter-select"
+            aria-label="Filter by organization kind"
+            value={kindFilter}
+            onChange={(e) => {
+              const val = e.target.value;
+              setKindFilter(val);
+              syncUrl({ q: input.trim(), kind: val, category: categoryFilter });
+            }}
+          >
+            <option value="">All kinds</option>
+            {kindOptions.map((val) => (
+              <option key={val} value={val}>
+                {formatOrgKind(val)}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label>
+          <span className="sr-only">Filter by category</span>
+          <select
+            className="filter-select"
+            aria-label="Filter by category"
+            value={categoryFilter}
+            onChange={(e) => {
+              const val = e.target.value;
+              setCategoryFilter(val);
+              syncUrl({ q: input.trim(), kind: kindFilter, category: val });
+            }}
+          >
+            <option value="">All categories</option>
+            {categoryOptions.map((val) => (
+              <option key={val} value={val}>
+                {formatOrgCategory(val)}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      <div className="result-bar" aria-live="polite">
+        <span className="tabular">
+          {data ? (
+            <>
+              Showing <strong>{filteredItems.length}</strong> of{" "}
+              <strong>{data.total}</strong> organizations
+              {query ? ` matching “${query}”` : ""}
+            </>
+          ) : (
+            "Loading organizations…"
+          )}
+        </span>
+        {hasFilters && (
+          <button type="button" className="btn btn-sm" onClick={clearAll}>
+            Clear filters
+          </button>
+        )}
+      </div>
+
+      {loading && (
+        <LoadingBlock label="Loading clubs and organizations" rows={8} />
+      )}
+      {Boolean(error) && !loading && <ErrorBlock error={error} retry={retry} />}
+
+      {data && !loading && data.total === 0 && !hasFilters && (
+        <UnavailableBlock
+          title="Club and student organization information isn’t available in INFONET yet"
+          detail="The current INFONET dataset contains no club or student organization records."
+          links={[
+            { label: "Departments", to: "/departments" },
+            { label: "Knowledge Graph", to: "/graph" },
+            { label: "About · Coverage", to: "/about#coverage" },
+          ]}
+        />
+      )}
+
+      {data && !loading && (data.total > 0 || hasFilters) && filteredItems.length === 0 && (
+        <EmptyBlock
+          title="No matching organizations"
+          detail="Try a different search term or clear the selected kind and category filters."
+          action={
+            hasFilters ? (
+              <button type="button" className="btn btn-sm" onClick={clearAll}>
+                Clear filters
+              </button>
+            ) : undefined
+          }
+        />
+      )}
+
+      {data && !loading && filteredItems.length > 0 && (
+        <>
+          {ORGANIZATION_SECTION_META.map((section) => (
+            <OrganizationDirectorySection
+              key={section.group}
+              id={section.id}
+              title={section.title}
+              description={section.description}
+              items={groupedItems.groups[section.group]}
+              emptyLabel={section.emptyLabel}
+            />
+          ))}
+
+          {groupedItems.needsReview.length > 0 && (
+            <OrganizationDirectorySection
+              id="unclassified-orgs-section-title"
+              title="Pending Classification Review"
+              description="Organizations whose existing records lack a confident club, professional chapter, or independent student organization classification."
+              items={groupedItems.needsReview}
+              emptyLabel=""
+            />
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+/* ── Timetable & Academic Calendar (Sections 10.7 & 10.8, Branch B) ── */
+function TimetablePage() {
+  return (
+    <>
+      <PageHeader
+        title="Timetable"
+        description="Class and laboratory schedules, when published in INFONET."
+      />
+      <UnavailableBlock
+        title="No timetable data available"
+        detail="Timetable information isn't available in INFONET yet. No schedule entries are shown."
+        links={[
+          { label: "Departments", to: "/departments" },
+          { label: "Overview", to: "/" },
+          { label: "About · Coverage", to: "/about#coverage" },
+        ]}
+      />
+    </>
+  );
+}
+
+const FULL_MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+const WEEKDAYS_MON_SUN = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+const CATEGORY_CLASS: Record<CalendarCategory, string> = {
+  "Academic Events": "cal-cat-academic",
+  Examinations: "cal-cat-exam",
+  Tests: "cal-cat-test",
+  Reviews: "cal-cat-review",
+  Holidays: "cal-cat-holiday",
+  Deadlines: "cal-cat-deadline",
+  Meetings: "cal-cat-meeting",
+  "Cultural Events": "cal-cat-cultural",
+  "Compensatory Tests": "cal-cat-compensatory",
+  Other: "cal-cat-other",
+};
+
+function isValidIsoDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [y, m, d] = value.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
+}
+
+function getTodayAsiaKolkata(): string {
+  try {
+    const formatted = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+    if (isValidIsoDate(formatted)) return formatted;
+  } catch {
+    /* Fallback to local date if Intl timezone formatting is unavailable */
+  }
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function toIsoDate(year: number, monthZeroBased: number, day: number): string {
+  const dt = new Date(Date.UTC(year, monthZeroBased, day));
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(dt.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function diffDaysInclusive(startIso: string, endIso: string): number {
+  const [sy, sm, sd] = startIso.split("-").map(Number);
+  const [ey, em, ed] = endIso.split("-").map(Number);
+  const sMs = Date.UTC(sy, sm - 1, sd);
+  const eMs = Date.UTC(ey, em - 1, ed);
+  return Math.round((eMs - sMs) / 86400000) + 1;
+}
+
+function formatShortDate(iso: string): string {
+  if (!isValidIsoDate(iso)) return iso;
+  const [y, m, d] = iso.split("-").map(Number);
+  return `${d} ${FULL_MONTH_NAMES[m - 1].slice(0, 3)} ${y}`;
+}
+
+function AcademicCalendarPage() {
+  const todayIso = useMemo(() => getTodayAsiaKolkata(), []);
+  const initialDate =
+    todayIso >= ACADEMIC_CALENDAR_META.rangeStart &&
+    todayIso <= ACADEMIC_CALENDAR_META.rangeEnd
+      ? todayIso
+      : ACADEMIC_CALENDAR_META.rangeStart;
+
+  const [viewYear, setViewYear] = useState(() => Number(initialDate.slice(0, 4)));
+  const [viewMonth, setViewMonth] = useState(
+    () => Number(initialDate.slice(5, 7)) - 1,
+  );
+  const [selectedDate, setSelectedDate] = useState<string>(initialDate);
+  const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
+  const [activeCategories, setActiveCategories] = useState<CalendarCategory[]>(
+    [],
+  );
+
+  const validEvents = useMemo(
+    () =>
+      ACADEMIC_CALENDAR_EVENTS.filter(
+        (ev) =>
+          isValidIsoDate(ev.startDate) &&
+          isValidIsoDate(ev.endDate) &&
+          ev.startDate <= ev.endDate,
+      ),
+    [],
+  );
+
+  const availableCategories = useMemo(() => {
+    const present = new Set(validEvents.map((ev) => ev.category));
+    return CALENDAR_CATEGORY_ORDER.filter((cat) => present.has(cat));
+  }, [validEvents]);
+
+  const visibleEvents = useMemo(() => {
+    if (activeCategories.length === 0) return validEvents;
+    return validEvents.filter((ev) => activeCategories.includes(ev.category));
+  }, [validEvents, activeCategories]);
+
+  const calendarCells = useMemo(() => {
+    const firstOfMonth = new Date(Date.UTC(viewYear, viewMonth, 1));
+    const dayOfWeekMon0 = (firstOfMonth.getUTCDay() + 6) % 7; // Monday = 0 .. Sunday = 6
+    const daysInMonth = new Date(Date.UTC(viewYear, viewMonth + 1, 0)).getUTCDate();
+    const totalCells = Math.ceil((dayOfWeekMon0 + daysInMonth) / 7) * 7;
+
+    const cells: {
+      iso: string;
+      dayNum: number;
+      inMonth: boolean;
+      events: AcademicCalendarEvent[];
+    }[] = [];
+
+    for (let i = 0; i < totalCells; i += 1) {
+      const dayOffset = i - dayOfWeekMon0 + 1;
+      const iso = toIsoDate(viewYear, viewMonth, dayOffset);
+      const dt = new Date(
+        Date.UTC(
+          Number(iso.slice(0, 4)),
+          Number(iso.slice(5, 7)) - 1,
+          Number(iso.slice(8, 10)),
+        ),
+      );
+      const inMonth =
+        dt.getUTCFullYear() === viewYear && dt.getUTCMonth() === viewMonth;
+      const events = visibleEvents.filter(
+        (ev) => ev.startDate <= iso && iso <= ev.endDate,
+      );
+      cells.push({
+        iso,
+        dayNum: dt.getUTCDate(),
+        inMonth,
+        events,
+      });
+    }
+    return cells;
+  }, [viewYear, viewMonth, visibleEvents]);
+
+  const selectedDateEvents = useMemo(
+    () =>
+      visibleEvents.filter(
+        (ev) => ev.startDate <= selectedDate && selectedDate <= ev.endDate,
+      ),
+    [visibleEvents, selectedDate],
+  );
+
+  const selectedEvent = useMemo(
+    () =>
+      selectedDateEvents.find((ev) => ev.id === selectedEventId) ??
+      selectedDateEvents[0] ??
+      null,
+    [selectedDateEvents, selectedEventId],
+  );
+
+  const goPrevMonth = () => {
+    if (viewMonth === 0) {
+      setViewYear((y) => y - 1);
+      setViewMonth(11);
+    } else {
+      setViewMonth((m) => m - 1);
+    }
+  };
+
+  const goNextMonth = () => {
+    if (viewMonth === 11) {
+      setViewYear((y) => y + 1);
+      setViewMonth(0);
+    } else {
+      setViewMonth((m) => m + 1);
+    }
+  };
+
+  const goToday = () => {
+    setViewYear(Number(todayIso.slice(0, 4)));
+    setViewMonth(Number(todayIso.slice(5, 7)) - 1);
+    setSelectedDate(todayIso);
+    setSelectedEventId(null);
+  };
+
+  const toggleCategory = (cat: CalendarCategory) => {
+    setActiveCategories((current) =>
+      current.includes(cat)
+        ? current.filter((item) => item !== cat)
+        : [...current, cat],
+    );
+  };
+
+  return (
+    <>
+      <PageHeader
+        title="Academic Calendar"
+        description={`${ACADEMIC_CALENDAR_META.title} · ${formatShortDate(ACADEMIC_CALENDAR_META.rangeStart)} – ${formatShortDate(ACADEMIC_CALENDAR_META.rangeEnd)} · Source: ${ACADEMIC_CALENDAR_META.source} (Updated ${ACADEMIC_CALENDAR_META.lastUpdated})`}
+      />
+
+      <div className="cal-toolbar">
+        <div className="cal-month-nav" role="group" aria-label="Month navigation">
+          <button
+            type="button"
+            className="btn btn-sm"
+            aria-label="Previous month"
+            onClick={goPrevMonth}
+          >
+            Previous
+          </button>
+          <h2 className="cal-month-heading">
+            {FULL_MONTH_NAMES[viewMonth]} {viewYear}
+          </h2>
+          <button
+            type="button"
+            className="btn btn-sm"
+            aria-label="Next month"
+            onClick={goNextMonth}
+          >
+            Next
+          </button>
+        </div>
+
+        <div className="cal-month-nav">
+          <button type="button" className="btn btn-sm" onClick={goToday}>
+            Today
+          </button>
+          {activeCategories.length > 0 && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => setActiveCategories([])}
+            >
+              Show all categories
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="cal-filters" role="group" aria-label="Filter calendar by category">
+        <button
+          type="button"
+          className="cal-filter-chip"
+          aria-pressed={activeCategories.length === 0}
+          onClick={() => setActiveCategories([])}
+        >
+          All ({validEvents.length})
+        </button>
+        {availableCategories.map((cat) => (
+          <button
+            key={cat}
+            type="button"
+            className="cal-filter-chip"
+            aria-pressed={activeCategories.includes(cat)}
+            onClick={() => toggleCategory(cat)}
+          >
+            <span
+              className={`cal-dot ${CATEGORY_CLASS[cat]}`}
+              style={{ backgroundColor: "currentColor" }}
+              aria-hidden="true"
+            />
+            {cat}
+          </button>
+        ))}
+      </div>
+
+      <div className="layout-split">
+        <div className="layout-main">
+          <div className="cal-grid-wrap" role="region" aria-label="Monthly calendar">
+            <div className="cal-weekdays" aria-hidden="true">
+              {WEEKDAYS_MON_SUN.map((day) => (
+                <div className="cal-weekday" key={day}>
+                  {day}
+                </div>
+              ))}
+            </div>
+            <div className="cal-grid">
+              {calendarCells.map((cell) => {
+                const isToday = cell.iso === todayIso;
+                const isSelected = cell.iso === selectedDate;
+                return (
+                  <div
+                    key={cell.iso}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`${formatShortDate(cell.iso)}, ${cell.events.length} events`}
+                    aria-pressed={isSelected}
+                    className={[
+                      "cal-cell",
+                      !cell.inMonth ? "cal-cell-outside" : "",
+                      isToday ? "cal-cell-today" : "",
+                      isSelected ? "cal-cell-selected" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                    onClick={() => {
+                      setSelectedDate(cell.iso);
+                      setSelectedEventId(cell.events[0]?.id ?? null);
+                      if (!cell.inMonth) {
+                        setViewYear(Number(cell.iso.slice(0, 4)));
+                        setViewMonth(Number(cell.iso.slice(5, 7)) - 1);
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setSelectedDate(cell.iso);
+                        setSelectedEventId(cell.events[0]?.id ?? null);
+                      }
+                    }}
+                  >
+                    <div className="cal-cell-head">
+                      <span className="cal-day-num">{cell.dayNum}</span>
+                      {isToday && <span className="cal-today-tag">Today</span>}
+                    </div>
+
+                    <div className="cal-events-stack">
+                      {cell.events.map((ev) => {
+                        const spanDays = ev.isMultiDay
+                          ? diffDaysInclusive(ev.startDate, ev.endDate)
+                          : 1;
+                        const dayIndex = ev.isMultiDay
+                          ? diffDaysInclusive(ev.startDate, cell.iso)
+                          : 1;
+                        return (
+                          <button
+                            key={ev.id}
+                            type="button"
+                            className={`cal-event-pill ${CATEGORY_CLASS[ev.category]} ${
+                              selectedEvent?.id === ev.id && isSelected ? "is-selected" : ""
+                            }`}
+                            title={ev.title}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedDate(cell.iso);
+                              setSelectedEventId(ev.id);
+                            }}
+                          >
+                            {ev.isMultiDay ? `[${dayIndex}/${spanDays}] ` : ""}
+                            {ev.title}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {cell.events.length > 0 && (
+                      <div className="cal-mobile-dots" aria-hidden="true">
+                        {cell.events.map((ev) => (
+                          <span
+                            key={ev.id}
+                            className={`cal-dot ${CATEGORY_CLASS[ev.category]}`}
+                            style={{ backgroundColor: "currentColor" }}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        <aside className="layout-rail" aria-label="Selected date schedule">
+          <h2 className="rail-heading">
+            {formatShortDate(selectedDate)}
+          </h2>
+          {selectedDateEvents.length === 0 ? (
+            <p className="compact-meta">
+              No academic calendar entries scheduled on this date for the active
+              filters.
+            </p>
+          ) : (
+            <div style={{ marginTop: "0.75rem" }}>
+              {selectedDateEvents.map((ev) => {
+                const isActive = selectedEvent?.id === ev.id;
+                return (
+                  <article
+                    key={ev.id}
+                    className={`cal-detail-card ${isActive ? "is-active" : ""}`}
+                  >
+                    <span
+                      className={`status-tag ${CATEGORY_CLASS[ev.category]}`}
+                      style={{ marginBottom: "0.4rem" }}
+                    >
+                      {ev.category}
+                    </span>
+                    <h3
+                      style={{
+                        margin: "0 0 0.5rem",
+                        fontSize: "0.95rem",
+                        lineHeight: 1.35,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        style={{
+                          background: "transparent",
+                          border: 0,
+                          padding: 0,
+                          textAlign: "left",
+                          fontWeight: 600,
+                          color: "var(--ink)",
+                        }}
+                        onClick={() => setSelectedEventId(ev.id)}
+                      >
+                        {ev.title}
+                      </button>
+                    </h3>
+                    <dl className="rail-kv">
+                      <div>
+                        <dt>Schedule</dt>
+                        <dd className="tabular">
+                          {ev.isMultiDay
+                            ? `${formatShortDate(ev.startDate)} – ${formatShortDate(ev.endDate)} (${diffDaysInclusive(ev.startDate, ev.endDate)} days)`
+                            : `${formatShortDate(ev.startDate)} (Single day)`}
+                        </dd>
+                      </div>
+                      {ev.semesters && (
+                        <div>
+                          <dt>Semesters</dt>
+                          <dd>{ev.semesters}</dd>
+                        </div>
+                      )}
+                      {ev.departments && (
+                        <div>
+                          <dt>Departments</dt>
+                          <dd>{ev.departments}</dd>
+                        </div>
+                      )}
+                      <div>
+                        <dt>Source</dt>
+                        <dd>{ev.source}</dd>
+                      </div>
+                    </dl>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </aside>
+      </div>
+    </>
+  );
+}
+
+/* ── Data Quality & About (Section 10.9) ── */
+function DataQualityPage() {
+  const { data, error, loading, retry } = useResource(
+    (signal) => api.dataQuality(signal),
+    "quality",
+  );
+  return (
+    <>
+      <PageHeader
+        title="Data quality"
+        description="Open questions, source limitations, and review status returned by the INFONET API."
+        actions={
+          data ? (
+            <span className="status-tag tabular">
+              {data.total} open items
+            </span>
+          ) : undefined
+        }
+      />
+      <DataNotice>
+        INFONET preserves source limitations and unresolved conflicts rather
+        than overwriting them.
+      </DataNotice>
+      {loading && <LoadingBlock label="Loading data-quality items" rows={5} />}
+      {Boolean(error) && !loading && <ErrorBlock error={error} retry={retry} />}
+      {data && data.items.length === 0 && (
+        <EmptyBlock
+          title="No data-quality items returned"
+          detail="The live API returned no quality items."
+        />
+      )}
+      {data && data.items.length > 0 && (
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th scope="col">ID</th>
+                <th scope="col">Issue</th>
+                <th scope="col">Priority</th>
+                <th scope="col">Related records</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.items.map((item) => (
+                <tr key={item.id}>
+                  <td className="mono-id">{item.id}</td>
+                  <td>
+                    <strong>{item.title}</strong>
+                    <div className="compact-meta" style={{ marginTop: "0.25rem" }}>
+                      {item.explanation}
+                    </div>
+                  </td>
+                  <td>
+                    <span className="compact-meta">{humanize(item.severity)}</span>
+                  </td>
+                  <td>
+                    {item.entity_refs.length > 0 ? (
+                      <div style={{ display: "grid", gap: "0.25rem" }}>
+                        {item.entity_refs.map((ref) => (
+                          <NavLink
+                            key={ref}
+                            className="table-entity-link mono-id"
+                            to={`/entities/${encodeURIComponent(ref)}`}
+                          >
+                            {ref}
+                          </NavLink>
+                        ))}
+                      </div>
+                    ) : (
+                      <span className="compact-meta">None</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  );
+}
+
+function AboutPage() {
+  const aboutRes = useResource((signal) => api.about(signal), "about");
+  const healthRes = useResource((signal) => api.health(signal), "about-health");
+  const qualityRes = useResource(
+    (signal) => api.dataQuality(signal),
+    "about-quality",
+  );
+
+  return (
+    <>
+      <PageHeader
+        title="About INFONET"
+        description="Institutional information architecture, dataset coverage, provenance, and system status."
+      />
+
+      {aboutRes.loading && (
+        <LoadingBlock label="Loading project context" rows={6} />
+      )}
+      {Boolean(aboutRes.error) && !aboutRes.loading && (
+        <ErrorBlock error={aboutRes.error} retry={aboutRes.retry} />
+      )}
+
+      {aboutRes.data && (
+        <div className="doc-layout">
+          <aside className="doc-toc" aria-label="On this page">
+            <h2 className="doc-toc-title">Contents</h2>
+            <ul>
+              <li>
+                <a href="#about-infonet">About INFONET</a>
+              </li>
+              <li>
+                <a href="#coverage">Coverage</a>
+              </li>
+              <li>
+                <a href="#organization">How information is organized</a>
+              </li>
+              <li>
+                <a href="#data-quality">Data quality</a>
+              </li>
+              <li>
+                <a href="#system-status">System status</a>
+              </li>
+            </ul>
+          </aside>
+
+          <div className="doc-prose">
+            <RuledSection id="about-infonet" title="About INFONET">
+              <p>
+                INFONET is a read-only institutional knowledge portal for{" "}
+                {aboutRes.data.scope.institution}. It connects records across
+                departments, people, academic programs, and laboratories while
+                keeping source provenance and review status visible.
+              </p>
+              <dl className="field-list">
+                <div className="field-row">
+                  <dt>Institution</dt>
+                  <dd>{aboutRes.data.scope.institution}</dd>
+                </div>
+                <div className="field-row">
+                  <dt>Access mode</dt>
+                  <dd>{aboutRes.data.scope.access_mode}</dd>
+                </div>
+                <div className="field-row">
+                  <dt>Language</dt>
+                  <dd>{aboutRes.data.scope.language}</dd>
+                </div>
+                <div className="field-row">
+                  <dt>Data source</dt>
+                  <dd>{aboutRes.data.scope.data_source}</dd>
+                </div>
+              </dl>
+            </RuledSection>
+
+            <RuledSection id="coverage" title="Coverage">
+              <p>
+                INFONET currently includes department records, people, academic
+                programs, laboratories, facilities, specializations, and
+                recorded relationships. Club and student organization records,
+                class timetables, and academic calendar events are not yet
+                available in the service.
+              </p>
+            </RuledSection>
+
+            <RuledSection
+              id="organization"
+              title="How information is organized"
+            >
+              <p>
+                Records are normalized from institutional source documents and
+                connected as entities and relationships in a read-only graph.
+                Every entity carries a type mark and provenance metadata so
+                visitors can trace where a statement came from.
+              </p>
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: "0.75rem 1.25rem",
+                  marginTop: "0.75rem",
+                }}
+              >
+                <EntityMark type="Department" />
+                <EntityMark type="Person" />
+                <EntityMark type="Laboratory" />
+                <EntityMark type="Program" />
+                <EntityMark type="Facility" />
+                <EntityMark type="Specialization" />
+              </div>
+              <ol className="data-journey" aria-label="INFONET data pipeline">
+                <li>
+                  <span className="data-journey-step">01</span>
+                  <strong>Source pages</strong>
+                  <span>Institutional web pages and structured documents</span>
+                </li>
+                <li>
+                  <span className="data-journey-step">02</span>
+                  <strong>Normalization</strong>
+                  <span>Deterministic extraction preserving conflicts</span>
+                </li>
+                <li>
+                  <span className="data-journey-step">03</span>
+                  <strong>Knowledge graph</strong>
+                  <span>Connected entities and typed relationships</span>
+                </li>
+                <li>
+                  <span className="data-journey-step">04</span>
+                  <strong>Read-only API</strong>
+                  <span>Validated GET endpoints with provenance</span>
+                </li>
+                <li>
+                  <span className="data-journey-step">05</span>
+                  <strong>INFONET portal</strong>
+                  <span>Accessible registers, records, and graph view</span>
+                </li>
+              </ol>
+            </RuledSection>
+
+            <RuledSection
+              id="data-quality"
+              title="Data quality"
+              action={
+                <NavLink className="inline-link" to="/data-quality">
+                  Open full data quality view
+                </NavLink>
+              }
+            >
+              <p>
+                Inferred relationships and unverified claims are never promoted
+                to verified facts. Known limitations and open data-quality items
+                are listed below.
+              </p>
+              {aboutRes.data.known_limitations.length > 0 && (
+                <div className="table-wrap" style={{ marginBottom: "1rem" }}>
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">ID</th>
+                        <th scope="col">Limitation</th>
+                        <th scope="col">Description</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {aboutRes.data.known_limitations.map((lim) => (
+                        <tr key={lim.id}>
+                          <td className="mono-id">{lim.id}</td>
+                          <td>{lim.title}</td>
+                          <td>{lim.description}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {qualityRes.data && qualityRes.data.items.length > 0 && (
+                <ul className="compact-list">
+                  {qualityRes.data.items.map((item) => (
+                    <li key={item.id}>
+                      <span>
+                        <strong className="mono-id">{item.id}</strong> ·{" "}
+                        {item.title}
+                      </span>
+                      <span className="compact-meta">
+                        {humanize(item.severity)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </RuledSection>
+
+            <RuledSection id="system-status" title="System status">
+              {healthRes.loading && (
+                <LoadingBlock label="Checking service availability" rows={2} />
+              )}
+              {Boolean(healthRes.error) && (
+                <p>Service availability could not be checked right now.</p>
+              )}
+              {healthRes.data && (
+                <dl className="field-list">
+                  <div className="field-row">
+                    <dt>Information service</dt>
+                    <dd>{humanize(healthRes.data.api)}</dd>
+                  </div>
+                  <div className="field-row">
+                    <dt>Dataset loaded</dt>
+                    <dd>{healthRes.data.data_loaded ? "Yes" : "No"}</dd>
+                  </div>
+                </dl>
+              )}
+            </RuledSection>
+          </div>
+        </div>
       )}
     </>
   );
@@ -1718,34 +3068,24 @@ function AboutPage() {
 
 function NotFound() {
   return (
-    <div className="not-found">
-      <CircleHelp size={26} />
-      <div className="eyebrow">404 · NOT FOUND</div>
-      <h1>That page isn’t here.</h1>
-      <p>The requested INFONET page could not be found.</p>
-      <NavLink className="button button-primary" to="/">
-        Return to overview
-      </NavLink>
-    </div>
+    <EmptyBlock
+      title="Page not found"
+      detail="The requested INFONET page could not be found."
+      action={
+        <div className="state-links">
+          <NavLink className="btn btn-primary" to="/">
+            Return to overview
+          </NavLink>
+          <NavLink className="inline-link" to="/departments">
+            Departments
+          </NavLink>
+          <NavLink className="inline-link" to="/graph">
+            Knowledge Graph
+          </NavLink>
+        </div>
+      }
+    />
   );
-}
-function EntityIcon({ type }: { type: string }) {
-  return type === "Person" ? (
-    <Users size={18} />
-  ) : type === "Program" ? (
-    <GraduationCap size={18} />
-  ) : type === "Laboratory" ? (
-    <FlaskConical size={18} />
-  ) : (
-    <Network size={18} />
-  );
-}
-function humanize(value: string): string {
-  return value
-    .replaceAll("_", " ")
-    .replaceAll("-", " ")
-    .toLowerCase()
-    .replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
 class AppErrorBoundary extends Component<
@@ -1760,22 +3100,23 @@ class AppErrorBoundary extends Component<
     /* Keep internal details out of the user interface. */
   }
   render(): ReactNode {
-    if (this.state.failed)
+    if (this.state.failed) {
       return (
-        <main className="error-boundary">
-          <div className="state-icon danger">
-            <Activity size={20} />
+        <main className="page-container">
+          <div className="state-block" role="alert">
+            <h1>This view could not be displayed.</h1>
+            <p>Reload INFONET to try again. No project data was changed.</p>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => window.location.reload()}
+            >
+              Reload page
+            </button>
           </div>
-          <h1>This view could not be displayed.</h1>
-          <p>Reload INFONET to try again. No project data was changed.</p>
-          <button
-            className="button button-primary"
-            onClick={() => window.location.reload()}
-          >
-            <RefreshCw size={14} /> Reload page
-          </button>
         </main>
       );
+    }
     return this.props.children;
   }
 }

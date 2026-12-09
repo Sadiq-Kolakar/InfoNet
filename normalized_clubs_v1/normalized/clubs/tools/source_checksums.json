@@ -1,0 +1,18 @@
+{
+ "sit-clubs-data/sit-clubs-data/README.md": "fb8f650d5271ae403015446b7966f463834bb4ecfdae6b0f573ae87345e7c6c5",
+ "sit-clubs-data/sit-clubs-data/manifest.json": "57a3e2b0f335590e457d1d33ffb138d80af28c70c6e23f9894a891f6e0401826",
+ "sit-clubs-data/sit-clubs-data/relationships/relationships.json": "e19eb068918d490b65fae471a07818ec5fb8625714778062877b7208e01b5fe5",
+ "sit-clubs-data/sit-clubs-data/source_observations/source_observations.json": "33ba7ccd2f44df98a6f7915bda1724a61b3cb70c1048be9a9ccb78de4f26d96d",
+ "sit-clubs-data/sit-clubs-data/entities/categories.json": "7a7c46d1cd1897ca76e34b9fc66685f721d19d21c844f3877052fbb167d0554d",
+ "sit-clubs-data/sit-clubs-data/entities/clubs.json": "db873fa6fbaf7c37e60f367ffb394acbb41344c55c6dda82880dbb4b87ec85eb",
+ "sit-clubs-data/sit-clubs-data/entities/departments.json": "0243d0aeece5844941785fb6567c546bb63bb414eb18870b3b372b89d47ec1d6",
+ "sit-clubs-data/sit-clubs-data/entities/events.json": "275e73d85d881fb9fed24a3628647ff8d95e1ca85525006939927e443276c5a6",
+ "sit-clubs-data/sit-clubs-data/entities/people.json": "4f0ae0bbac0187666eb245d00fcbe9e340dd7b8ac7354c453dc1a5c5e96404ba",
+ "sit-clubs-data/sit-clubs-data/reports/data_quality_report.md": "fa6fd5ca751587b9bd997bcbf50e42ca884dfdd916504bc34f83bfebe49d9891",
+ "sit-clubs-data/sit-clubs-data/reports/duplicate_records.csv": "e1462d54c11a98fa40676cc1e9ab2e22d7cf042e245fffa9043f78e5125e49c8",
+ "sit-clubs-data/sit-clubs-data/reports/manual_review_required.csv": "00f57d8641c42c42482167735b2089a747fd5115d6f156557906f448ba10f3af",
+ "sit-clubs-data/sit-clubs-data/reports/research_report.md": "6bf3012734f6de09f7cfa353d99cc8a34f900e1862283bbc0803483148b3105b",
+ "clubs/clubs/README.txt": "9eced8deb5a1e1da8f7c953d1a410862f52f8052aca34c74b747d980db4127e6",
+ "clubs/clubs/clubs.csv": "7604f23c75b0d929a2a817c3d75f01e5c6f0ea38c01f89755cfb2f7c9b5291be",
+ "clubs/clubs/clubs.json": "54dffc6f389aed4db866889e473575771e22e17d97c0217f938a96234179c563"
+}

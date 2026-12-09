@@ -29,6 +29,7 @@ ENTITY_STATUS_MAP: dict[str, str] = {
 RELATIONSHIP_STATUS_MAP: dict[str, str] = {
     "inferred_from_cse_department_page_needs_review": DISPLAY_CODE_INFERRED_LINK,
     "user_confirmed_project_override": DISPLAY_CODE_USER_CONFIRMED_ASSERTION,
+    "source_observation_needs_review": DISPLAY_CODE_SOURCE_STATED_NEEDS_REVIEW,
 }
 
 
@@ -43,7 +44,12 @@ def map_relationship_display_code(raw_confidence_status: str | None) -> str:
     """Return the display code for a relationship's raw confidence_status."""
     if raw_confidence_status is None:
         return DISPLAY_CODE_NOT_RECORDED
-    return RELATIONSHIP_STATUS_MAP.get(raw_confidence_status, DISPLAY_CODE_INFERRED_LINK)
+    mapped = RELATIONSHIP_STATUS_MAP.get(raw_confidence_status)
+    if mapped is not None:
+        return mapped
+    if raw_confidence_status.startswith("inferred_"):
+        return DISPLAY_CODE_INFERRED_LINK
+    return DISPLAY_CODE_SOURCE_STATED_NEEDS_REVIEW
 
 
 def format_iso_date(val: Any) -> str | None:

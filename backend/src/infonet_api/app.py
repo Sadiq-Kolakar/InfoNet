@@ -23,6 +23,7 @@ from infonet_api.errors import validation_exception_handler
 from infonet_api.routers import (
     about,
     data_quality,
+    directory,
     entities,
     graph,
     health,
@@ -71,7 +72,7 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
 
 app = FastAPI(
     title="INFONET API",
-    description="Read-only API for the INFONET CSE Knowledge Graph",
+    description="Read-only API for the INFONET institutional knowledge graph",
     version="0.1.0",
     lifespan=lifespan,
 )
@@ -124,6 +125,7 @@ app.include_router(about.router, prefix="/api/v1", tags=["about"])
 app.include_router(people.router, prefix="/api/v1", tags=["people"])
 app.include_router(laboratories.router, prefix="/api/v1", tags=["laboratories"])
 app.include_router(programs.router, prefix="/api/v1", tags=["programs"])
+app.include_router(directory.router, prefix="/api/v1", tags=["directory"])
 app.include_router(entities.router, prefix="/api/v1", tags=["entities"])
 app.include_router(graph.router, prefix="/api/v1", tags=["graph"])
 app.include_router(data_quality.router, prefix="/api/v1", tags=["data-quality"])

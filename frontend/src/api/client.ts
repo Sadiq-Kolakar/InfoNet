@@ -3,6 +3,7 @@ import type {
   DataQualityResponse,
   EntityDetail,
   EntitySummary,
+  EntityType,
   GraphResponse,
   HealthResponse,
   PageResult,
@@ -84,8 +85,17 @@ function params(values: Record<string, string | number | undefined>): string {
 const relationshipTypes = new Set([
   "AFFILIATED_WITH",
   "HAS_LABORATORY",
+  "HAS_FACILITY",
+  "OFFERS_SPECIALIZATION",
+  "SPECIALIZES_IN",
   "OFFERS_PROGRAM",
   "IS_HOD_OF",
+  "INSTITUTION_HAS_DEPARTMENT",
+  "INSTITUTION_HAS_CLUB",
+  "INSTITUTION_HAS_STUDENT_ORGANIZATION",
+  "CLUB_ASSOCIATED_WITH_DEPARTMENT",
+  "CLUB_HAS_COORDINATOR",
+  "CLUB_ORGANIZES_EVENT",
 ]);
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -167,6 +177,11 @@ export const api = {
     signal?: AbortSignal,
   ) =>
     request<PageResult<EntitySummary>>(`/programs${params(options)}`, signal),
+  directory: (
+    entityType: EntityType | "Organization",
+    options: { q?: string; department_id?: string; limit?: number; offset?: number },
+    signal?: AbortSignal,
+  ) => request<PageResult<EntitySummary>>(`/directory/${encodeURIComponent(entityType)}${params(options)}`, signal),
   entity: (id: string, signal?: AbortSignal) =>
     request<EntityDetail>(`/entities/${encodeURIComponent(id)}`, signal),
   graph: async (signal?: AbortSignal) =>

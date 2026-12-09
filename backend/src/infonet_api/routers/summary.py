@@ -20,7 +20,7 @@ from infonet_api.errors import (
     DATA_NOT_LOADED,
     error_response,
 )
-from infonet_common.catalogue import PERSON_CATEGORY_SUPPORT_STAFF
+from infonet_common.catalogue import ENTITY_TYPES, PERSON_CATEGORY_SUPPORT_STAFF, RELATIONSHIP_TYPES
 
 logger = logging.getLogger("infonet_api.routers.summary")
 
@@ -49,9 +49,12 @@ def _data_loaded(database: str, timeout: int) -> bool:
     return bool(rows and rows[0]["cnt"] > 0)
 
 
+_OTHER_OPEN_DATA_QUALITY_ITEMS = 3  # Existing CSE program conflict/provenance findings.
+
+
 @router.get("/summary")
 async def summary():
-    """Department summary and computed counts."""
+    """Institution-wide counts and distinct summaries for each department."""
     settings = get_cached_settings()
 
     if not _db_available():
@@ -64,25 +67,54 @@ async def summary():
         db = settings.neo4j_database
         timeout = settings.infonet_query_timeout_s
 
-        # Department info
+        # Keep every department in the response. The legacy singular field is
+        # populated only when it is unambiguous (the existing CSE-only case).
         dept_rows = execute_read_query(
             "MATCH (d:InfonetManaged:Entity:Department) "
+            "CALL { WITH d OPTIONAL MATCH (p:InfonetManaged:Entity:Person)-[:AFFILIATED_WITH]->(d) "
+            "RETURN count(DISTINCT p) AS people } "
+            "CALL { WITH d OPTIONAL MATCH (l:InfonetManaged:Entity:Laboratory)<-[:HAS_LABORATORY]-(d) "
+            "RETURN count(DISTINCT l) AS laboratories } "
+            "CALL { WITH d OPTIONAL MATCH (pr:InfonetManaged:Entity:Program)<-[:OFFERS_PROGRAM]-(d) "
+            "RETURN count(DISTINCT pr) AS programs } "
+            "CALL { WITH d OPTIONAL MATCH (f:InfonetManaged:Entity:Facility)<-[:HAS_FACILITY]-(d) "
+            "RETURN count(DISTINCT f) AS facilities } "
+            "CALL { WITH d OPTIONAL MATCH (sp:InfonetManaged:Entity:Specialization)<-[:OFFERS_SPECIALIZATION]-(d) "
+            "RETURN count(DISTINCT sp) AS specializations } "
             "RETURN d.id AS id, d.name AS name, "
-            "       d.description AS description, d.source_url AS source_url",
+            "       d.description AS description, d.source_url AS source_url, "
+            "       people, laboratories, programs, facilities, specializations "
+            "ORDER BY toLower(d.name), d.id",
             database=db,
             timeout=timeout,
         )
-        dept = dept_rows[0] if dept_rows else {
-            "id": None, "name": None, "description": None, "source_url": None
-        }
+        departments = [
+            {
+                "id": row.get("id"), "name": row.get("name"),
+                "description": row.get("description"), "source_url": row.get("source_url"),
+                "counts": {
+                    "people": row.get("people", 0),
+                    "laboratories": row.get("laboratories", 0),
+                    "programs": row.get("programs", 0),
+                    "facilities": row.get("facilities", 0),
+                    "specializations": row.get("specializations", 0),
+                },
+            }
+            for row in dept_rows
+        ]
+        legacy_department = departments[0] if len(departments) == 1 else None
 
-        # Department count
-        dept_count_rows = execute_read_query(
-            "MATCH (d:InfonetManaged:Entity:Department) RETURN count(d) AS cnt",
+        institution_rows = execute_read_query(
+            "MATCH (i:InfonetManaged:Entity) WHERE $institution_type IN labels(i) "
+            "RETURN i.id AS id, i.name AS name, i.description AS description, i.source_url AS source_url "
+            "ORDER BY i.id LIMIT 1",
+            parameters={"institution_type": "Institution"},
             database=db,
             timeout=timeout,
         )
-        department_count = dept_count_rows[0]["cnt"] if dept_count_rows else 0
+        institution = institution_rows[0] if institution_rows else None
+
+        department_count = len(departments)
 
         # People counts
         people_rows = execute_read_query(
@@ -113,18 +145,39 @@ async def summary():
         )
         prog_count = prog_rows[0]["cnt"] if prog_rows else 0
 
+        facility_rows = execute_read_query(
+            "MATCH (f:InfonetManaged:Entity:Facility) RETURN count(f) AS cnt",
+            database=db,
+            timeout=timeout,
+        )
+        facility_count = facility_rows[0]["cnt"] if facility_rows else 0
+
+        entity_count_rows = execute_read_query(
+            "MATCH (n:InfonetManaged:Entity) "
+            "UNWIND [label IN labels(n) WHERE label IN $entity_types] AS entity_type "
+            "RETURN entity_type, count(n) AS cnt",
+            parameters={"entity_types": sorted(ENTITY_TYPES)},
+            database=db,
+            timeout=timeout,
+        )
+        entity_counts = {row["entity_type"]: row["cnt"] for row in entity_count_rows}
+
         # Relationship counts
         rel_rows = execute_read_query(
             "MATCH (a:InfonetManaged:Entity)-[r]->(b:InfonetManaged:Entity) "
-            "WHERE type(r) IN ['AFFILIATED_WITH','HAS_LABORATORY','OFFERS_PROGRAM','IS_HOD_OF'] "
+            "WHERE type(r) IN $relationship_types "
             "RETURN count(r) AS total, "
-            "       count(CASE WHEN r.confirmation_source = 'user_confirmed' THEN 1 END) AS user_confirmed",
+            "       count(CASE WHEN r.confirmation_source = 'user_confirmed' THEN 1 END) AS user_confirmed, "
+            "       count(CASE WHEN r.confidence_status STARTS WITH 'inferred_' THEN 1 END) AS inferred, "
+            "       count(CASE WHEN coalesce(r.confirmation_source, '') <> 'user_confirmed' AND coalesce(r.source_acceptance_status, '') <> 'accepted_official_source' AND coalesce(r.review_status, '') <> 'not_required' AND (r.confidence_status ENDS WITH '_needs_review' OR r.verification_status = 'source_observation_needs_review') THEN 1 END) AS needs_review",
+            parameters={"relationship_types": sorted(RELATIONSHIP_TYPES)},
             database=db,
             timeout=timeout,
         )
         rel_total = rel_rows[0]["total"] if rel_rows else 0
         rel_user_confirmed = rel_rows[0]["user_confirmed"] if rel_rows else 0
-        rel_inferred = rel_total - rel_user_confirmed
+        rel_inferred = rel_rows[0].get("inferred", 0) if rel_rows else 0
+        rel_needs_review = rel_rows[0].get("needs_review", rel_inferred) if rel_rows else 0
 
         # Unverified claims count (HodClaim observations)
         claim_rows = execute_read_query(
@@ -143,28 +196,32 @@ async def summary():
         conflicts = conflict_rows[0]["cnt"] if conflict_rows else 0
 
         return {
-            "department": {
-                "id": dept.get("id"),
-                "name": dept.get("name"),
-                "description": dept.get("description"),
-                "source_url": dept.get("source_url"),
-            },
+            "institution": institution,
+            "department": legacy_department,
+            "departments": departments,
+            "counts_scope": "institution_wide",
             "department_count": department_count,
             "counts": {
                 "people": people_total,
                 "faculty": faculty,
                 "support_staff": support_staff,
                 "laboratories": lab_count,
+                "facilities": facility_count,
                 "programs": prog_count,
+                "clubs": entity_counts.get("Club", 0),
+                "student_organizations": entity_counts.get("StudentOrganization", 0),
+                "events": entity_counts.get("Event", 0),
+                "specializations": entity_counts.get("Specialization", 0),
                 "relationships": rel_total,
             },
             "data_status": {
                 "relationships_total": rel_total,
                 "relationships_inferred": rel_inferred,
+                "relationships_needing_review": rel_needs_review,
                 "relationships_user_confirmed": rel_user_confirmed,
                 "unverified_claims": unverified_claims,
                 "conflicts": conflicts,
-                "open_data_quality_items": 5,
+                "open_data_quality_items": _OTHER_OPEN_DATA_QUALITY_ITEMS + int(rel_needs_review > 0),
             },
         }
 

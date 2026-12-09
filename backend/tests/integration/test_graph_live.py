@@ -2,7 +2,7 @@
 Integration tests for GET /api/v1/graph against the live Neo4j dataset.
 
 Verifies:
-- 81 nodes and 81 edges
+- The pre-migration CSE graph or the first institution-migration graph
 - Four approved relationship types: AFFILIATED_WITH, HAS_LABORATORY, IS_HOD_OF, OFFERS_PROGRAM
 - IS_HOD_OF regression assertions:
   * Correct source (DERIVED-PERSON-3e943445fa58) and target (DEPT-9d979a8ef1d6)
@@ -38,8 +38,8 @@ def live_client():
     close_driver()
 
 
-def test_live_graph_81_nodes_81_edges(live_client):
-    """The graph endpoint must return 81 nodes and 81 edges on the live dataset."""
+def test_live_graph_counts_and_first_institution_contract(live_client):
+    """Graph counts match either the pristine CSE dataset or the first migration."""
     response = live_client.get("/api/v1/graph")
     assert response.status_code == 200
     data = response.json()
@@ -48,15 +48,26 @@ def test_live_graph_81_nodes_81_edges(live_client):
     edges = data["edges"]
     meta = data["meta"]
 
-    # Graph counts
-    assert len(nodes) == 81, f"Expected 81 nodes, got {len(nodes)}"
-    assert len(edges) == 81, f"Expected 81 edges, got {len(edges)}"
-    assert meta["node_count"] == 81
-    assert meta["edge_count"] == 81
+    institution_nodes = [n for n in nodes if n["data"]["type"] == "Institution"]
+    assert len(institution_nodes) in {0, 1}
+    migrated = bool(institution_nodes)
+    assert len(nodes) == 81 + int(migrated)
+    assert len(edges) == 81 + int(migrated)
+    assert meta["node_count"] == len(nodes)
+    assert meta["edge_count"] == len(edges)
 
-    # Relationship types
     expected_types = ["AFFILIATED_WITH", "HAS_LABORATORY", "IS_HOD_OF", "OFFERS_PROGRAM"]
+    if migrated:
+        assert institution_nodes[0]["data"]["id"] == "INST-000001"
+        assert institution_nodes[0]["data"]["label"] == "Siddaganga Institute of Technology"
+        expected_types.append("INSTITUTION_HAS_DEPARTMENT")
     assert meta["relationship_types"] == expected_types
+    institution_edges = [e["data"] for e in edges if e["data"]["type"] == "INSTITUTION_HAS_DEPARTMENT"]
+    assert len(institution_edges) == int(migrated)
+    if migrated:
+        assert institution_edges[0]["id"] == "REL-000001"
+        assert institution_edges[0]["source"] == "INST-000001"
+        assert institution_edges[0]["target"] == "DEPT-9d979a8ef1d6"
 
 
 def test_live_graph_is_hod_of_edge_regression(live_client):

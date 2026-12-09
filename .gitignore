@@ -22,3 +22,53 @@ venv/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Neo4j credentials - NEVER upload
+Neo4j-*.txt
+*credentials*.txt
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Python generated files
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.egg-info/
+
+# Frontend generated files
+node_modules/
+dist/
+
+# Local design and planning documents
+/.agents/
+/tasks/
+/01-PRD.md
+/02-TRD-revised.md
+/03-System-Design-reviewed.md
+/04-API-Specification-final.md
+/04-API-Specification-reviewed.md
+/05-Database-Design.md
+/06-Backend-Implementation-Plan.md
+/07-Frontend-Implementation-Plan.md
+/08-Integration-and-Testing-Plan.md
+/HANDOFF.md
+/DESIGN.md
+/INFONET-AUDIT.md
+/UX-CONTRACT.md
+/apple-design-skill.md
+
+# Generated documentation and reports
+normalized_clubs_v1/**/*.md
+backend/scripts/FIRST-INSTITUTION-MIGRATION.md
+sit-kg-pipeline/sit-kg-pipeline/out/01_raw_immutable/sit-kg-scraper-recovery-bundle/sit-kg-scraper-recovery-bundle/README.md
+sit-kg-pipeline/sit-kg-pipeline/out/01_raw_immutable/sit-kg-scraper-recovery-bundle/sit-kg-scraper-recovery-bundle/reports/*.md
+sit-kg-pipeline/sit-kg-pipeline/out/03_reports/*.md
+
+# Local migration state and backup files
+/backend/migration_state/
+/backend/scripts/*.bak
+/backend/scripts/*.preverify-fix.bak

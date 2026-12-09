@@ -30,7 +30,7 @@ Read-only FastAPI service exposing the INFONET CSE College Information Managemen
    ```dotenv
    NEO4J_URI=neo4j://127.0.0.1:7687
    NEO4J_USERNAME=neo4j
-   NEO4J_PASSWORD=your-local-password
+   NEO4J_PASSWORD=YOUR_LOCAL_PASSWORD
    NEO4J_DATABASE=neo4j
    API_HOST=127.0.0.1
    API_PORT=8000
