@@ -72,3 +72,7 @@ sit-kg-pipeline/sit-kg-pipeline/out/03_reports/*.md
 /backend/migration_state/
 /backend/scripts/*.bak
 /backend/scripts/*.preverify-fix.bak
+
+# Project presentation and packaged pipeline archives
+/Mini_Updated.pptx
+/sit-kg-pipeline.zip
